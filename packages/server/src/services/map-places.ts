@@ -231,42 +231,60 @@ export async function testMapToolsConnection(input: {
   const fetchImpl = input.fetchImpl ?? fetch;
   const started = Date.now();
   if (input.apiKey) {
-    const response = await fetchImpl("https://places.googleapis.com/v1/places:searchText", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Goog-Api-Key": input.apiKey,
-        "X-Goog-FieldMask": SEARCH_PRO_MASK,
-      },
-      body: JSON.stringify({ textQuery: "Tokyo Tower", maxResultCount: 1 }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    const latencyMs = Date.now() - started;
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
+    try {
+      const response = await fetchImpl("https://places.googleapis.com/v1/places:searchText", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Goog-Api-Key": input.apiKey,
+          "X-Goog-FieldMask": SEARCH_PRO_MASK,
+        },
+        body: JSON.stringify({ textQuery: "Tokyo Tower", maxResultCount: 1 }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const latencyMs = Date.now() - started;
+      if (!response.ok) {
+        const body = await response.text().catch(() => "");
+        return {
+          ok: false,
+          provider: "google_places",
+          latencyMs,
+          message: `Google Places API (${response.status}): ${body.slice(0, 200)}`,
+        };
+      }
+      return {
+        ok: true,
+        provider: "google_places",
+        latencyMs,
+        message: "Google Places API (New) Pro FieldMask check succeeded",
+      };
+    } catch (error) {
       return {
         ok: false,
         provider: "google_places",
-        latencyMs,
-        message: `Google Places API (${response.status}): ${body.slice(0, 200)}`,
+        latencyMs: Date.now() - started,
+        message: error instanceof Error ? error.message : "Google Places request failed",
       };
     }
-    return {
-      ok: true,
-      provider: "google_places",
-      latencyMs,
-      message: "Google Places API (New) Pro FieldMask check succeeded",
-    };
   }
 
   if (input.photonFallback !== false) {
-    await searchPhoton("Tokyo Tower", { limit: 1 }, fetchImpl);
-    return {
-      ok: true,
-      provider: "photon",
-      latencyMs: Date.now() - started,
-      message: "Photon fallback geocoder check succeeded",
-    };
+    try {
+      await searchPhoton("Tokyo Tower", { limit: 1 }, fetchImpl);
+      return {
+        ok: true,
+        provider: "photon",
+        latencyMs: Date.now() - started,
+        message: "Photon fallback geocoder check succeeded",
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        provider: "photon",
+        latencyMs: Date.now() - started,
+        message: error instanceof Error ? error.message : "Photon fallback request failed",
+      };
+    }
   }
 
   return {
@@ -312,6 +330,27 @@ export function createMapToolsPort(deps: {
       }
     }
     return { allowed: true };
+  }
+
+  async function searchPhotonWithCache(
+    cacheKey: string,
+    query: string,
+    options: { lat?: number; lon?: number; limit?: number; lang?: string },
+    fallbackReason?: string,
+  ): Promise<MapPlacesSearchResult> {
+    const cached = await readCache<MapPlaceSummary[]>(deps.db, cacheKey);
+    if (cached) {
+      return { provider: "photon", cached: true, fallbackReason, places: cached };
+    }
+    const places = await searchPhoton(query, options, fetchImpl);
+    await writeCache(deps.db, {
+      cacheKey,
+      provider: "photon",
+      tier: "photon",
+      payload: places,
+      ttlMs: PHOTON_CACHE_TTL_MS,
+    });
+    return { provider: "photon", cached: false, fallbackReason, places };
   }
 
   return {
@@ -388,16 +427,8 @@ export function createMapToolsPort(deps: {
         );
       }
       const photonKey = `photon:text:${lang}:${limit}:${biasKey}:${input.query.trim().toLowerCase()}`;
-      const cachedPhoton = await readCache<MapPlaceSummary[]>(deps.db, photonKey);
-      if (cachedPhoton) {
-        return {
-          provider: "photon",
-          cached: true,
-          fallbackReason: googleCheck.reason,
-          places: cachedPhoton,
-        };
-      }
-      const places = await searchPhoton(
+      return searchPhotonWithCache(
+        photonKey,
         input.query,
         {
           lat: input.locationBias?.latitude,
@@ -405,16 +436,8 @@ export function createMapToolsPort(deps: {
           limit,
           lang,
         },
-        fetchImpl,
+        googleCheck.reason,
       );
-      await writeCache(deps.db, {
-        cacheKey: photonKey,
-        provider: "photon",
-        tier: "photon",
-        payload: places,
-        ttlMs: PHOTON_CACHE_TTL_MS,
-      });
-      return { provider: "photon", cached: false, fallbackReason: googleCheck.reason, places };
     },
 
     async searchNearby(input: MapSearchNearbyInput): Promise<MapPlacesSearchResult> {
@@ -483,12 +506,13 @@ export function createMapToolsPort(deps: {
         );
       }
       const query = input.includedTypes?.[0] ?? "restaurant";
-      const places = await searchPhoton(
+      const photonKey = `photon:nearby:${lang}:${limit}:${roundCoord(input.latitude)},${roundCoord(input.longitude)}:${query}`;
+      return searchPhotonWithCache(
+        photonKey,
         query,
         { lat: input.latitude, lon: input.longitude, limit, lang },
-        fetchImpl,
+        googleCheck.reason,
       );
-      return { provider: "photon", cached: false, fallbackReason: googleCheck.reason, places };
     },
 
     async getPlaceDetails(input: MapPlaceDetailsInput): Promise<MapPlaceDetailsResult> {

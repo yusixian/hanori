@@ -74,4 +74,21 @@ describe("map-tools settings helpers", () => {
     );
     expect(merged?.googlePlaces?.apiKey).toBe("new-key");
   });
+
+  it("preserves a newly entered API key even when config or googlePlaces is undefined", () => {
+    expect(toMapToolsConfigUpdate(undefined, "fresh-key")).toEqual({
+      enabled: true,
+      googlePlaces: {
+        detailTier: undefined,
+        defaultLanguage: undefined,
+        monthlyCap: undefined,
+        apiKey: "fresh-key",
+      },
+      photonFallback: true,
+      accessScope: "inherit_ai",
+    });
+    expect(toMapToolsConfigUpdate({ enabled: true }, "fresh-key")?.googlePlaces?.apiKey).toBe(
+      "fresh-key",
+    );
+  });
 });

@@ -32,14 +32,19 @@ export function toMapToolsConfigUpdate(
   config: MapToolsConfigPublic | undefined,
   googleApiKey?: string,
 ): MapToolsConfig | undefined {
-  if (!config) return undefined;
+  const key = suppliedApiKey(googleApiKey);
+  if (!config && !key) return undefined;
+  const base = config ?? {
+    enabled: true,
+    photonFallback: true,
+    accessScope: "inherit_ai" as const,
+  };
+  const gp = base.googlePlaces ?? (key ? {} : undefined);
   return {
-    enabled: config.enabled,
-    googlePlaces: config.googlePlaces
-      ? { ...googlePlacesSettings(config.googlePlaces), apiKey: suppliedApiKey(googleApiKey) }
-      : undefined,
-    photonFallback: config.photonFallback,
-    accessScope: config.accessScope,
+    enabled: base.enabled,
+    googlePlaces: gp ? { ...googlePlacesSettings(gp), apiKey: key } : undefined,
+    photonFallback: base.photonFallback,
+    accessScope: base.accessScope,
   };
 }
 

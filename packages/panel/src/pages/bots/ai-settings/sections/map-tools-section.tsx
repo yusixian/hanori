@@ -162,7 +162,7 @@ export function MapToolsSection({
               <Input
                 id="map-google-lang"
                 disabled={!config.enabled}
-                value={gp.defaultLanguage ?? "zh-CN"}
+                value={gp.defaultLanguage ?? ""}
                 onChange={(e) =>
                   onUpdate({
                     googlePlaces: { ...gp, defaultLanguage: e.target.value || undefined },

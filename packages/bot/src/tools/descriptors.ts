@@ -233,7 +233,8 @@ export const TOOL_DESCRIPTORS: readonly ToolDescriptor[] = [
     statusLabel: "📍 搜索地点...",
     effect: "read_only",
     callLimit: 24,
-    cacheKey: queryCacheKey,
+    cacheKey: (args) =>
+      `${queryCacheKey(args)}:${String(args.latitude ?? "")},${String(args.longitude ?? "")}:${String(args.radiusMeters ?? "")}:${String(args.languageCode ?? "")}:${String(args.maxResultCount ?? "")}`,
   },
   {
     name: "search_nearby",
@@ -241,14 +242,14 @@ export const TOOL_DESCRIPTORS: readonly ToolDescriptor[] = [
     effect: "read_only",
     callLimit: 24,
     cacheKey: (args) =>
-      `${Number(args.latitude ?? 0).toFixed(3)},${Number(args.longitude ?? 0).toFixed(3)}:${String(args.radiusMeters ?? 1000)}:${Array.isArray(args.includedTypes) ? args.includedTypes.join(",") : ""}`,
+      `${Number(args.latitude ?? 0).toFixed(3)},${Number(args.longitude ?? 0).toFixed(3)}:${String(args.radiusMeters ?? 1000)}:${Array.isArray(args.includedTypes) ? [...args.includedTypes].sort().join(",") : ""}:${String(args.languageCode ?? "")}:${String(args.maxResultCount ?? "")}`,
   },
   {
     name: "get_place_details",
     statusLabel: "🕒 查询地点详情...",
     effect: "read_only",
     callLimit: 24,
-    cacheKey: (args) => String(args.placeId ?? "").trim(),
+    cacheKey: (args) => `${String(args.placeId ?? "").trim()}:${String(args.languageCode ?? "")}`,
   },
   { name: "send_venue", statusLabel: "🗺️ 发送位置卡片...", effect: "visible" },
   // Tools without a status line

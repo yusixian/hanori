@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Database } from "@cos-tool-bot/database";
-import { createMapToolsPort } from "./map-places.js";
+import { createMapToolsPort, testMapToolsConnection } from "./map-places.js";
 
 function createFakeDb(initialUsage = 0) {
   const cache = new Map<string, { payload: unknown; expiresAt: Date }>();
@@ -138,5 +138,17 @@ describe("createMapToolsPort", () => {
     });
     expect(port.isEnabled()).toBe(true);
     expect(port.canAccess({ isAdmin: false })).toBe(true);
+  });
+
+  it("returns ok:false on network error in testMapToolsConnection instead of throwing", async () => {
+    const res = await testMapToolsConnection({
+      apiKey: "test-key",
+      fetchImpl: (async () => {
+        throw new Error("network timeout");
+      }) as unknown as typeof fetch,
+    });
+    expect(res.ok).toBe(false);
+    expect(res.provider).toBe("google_places");
+    expect(res.message).toContain("network timeout");
   });
 });
