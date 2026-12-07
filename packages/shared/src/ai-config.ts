@@ -4,6 +4,8 @@ import type { AiProviderEntry, AiProviderEntryPublic, ModelEntry } from "./ai-pr
 import type {
   AgentToolsConfig,
   ArtworkToolsConfig,
+  MapToolsConfig,
+  MapToolsConfigPublic,
   WebToolsConfig,
   WebToolsConfigPublic,
 } from "./ai-tools.js";
@@ -92,6 +94,7 @@ export interface AiConfigStored {
   memoryConfig?: MemoryConfig;
   stickerPacks?: string[];
   webToolsConfig?: WebToolsConfig;
+  mapToolsConfig?: MapToolsConfig;
   /** Defaults to true; false restores the legacy individual search tools. */
   unifiedSearchEnabled?: boolean;
   imageGenerationReceiptConfig?: ImageGenerationReceiptConfig;
@@ -143,6 +146,7 @@ export interface AiConfigPublic {
   memoryConfig?: MemoryConfig;
   stickerPacks?: string[];
   webToolsConfig?: WebToolsConfigPublic;
+  mapToolsConfig?: MapToolsConfigPublic;
   unifiedSearchEnabled?: boolean;
   imageGenerationReceiptConfig?: ImageGenerationReceiptConfig;
   imageGenerationConfirmation?: "always" | "never";

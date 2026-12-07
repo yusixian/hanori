@@ -32,6 +32,7 @@ const EXPECTED_VISIBLE_EFFECT_TOOL_NAMES = new Set([
   "create_image",
   "cancel_image_generation",
   "github_pending_issue_proposals",
+  "send_venue",
 ]);
 
 const EXPECTED_READ_ONLY_TOOL_NAMES = new Set([
@@ -67,6 +68,9 @@ const EXPECTED_READ_ONLY_TOOL_NAMES = new Set([
   "delegate_task",
   "get_character_bindings",
   "search_prompt_assets",
+  "search_places",
+  "search_nearby",
+  "get_place_details",
 ]);
 
 describe("tool descriptors", () => {

@@ -28,6 +28,7 @@ import type {
 import type { DbLogger } from "../db-logger.js";
 import { createBotEmbeddingService, type EmbeddingService } from "../embedding-service.js";
 import { createConversationRuntime, resolveCompressionProvider } from "./conversation.js";
+import { createMapToolsPort } from "../map-places.js";
 import { createGitHubCodeCallbacks, resolveGitHubToolsConfig } from "./github-tools.js";
 import { createMcpToolsConfig } from "./mcp.js";
 import { createBotMemoryCallbacks, createMemoryCallbacks } from "./memory.js";
@@ -173,6 +174,11 @@ export async function assembleAiReply(
     memory,
     stickerPacks: aiConfig.stickerPacks,
     webToolsConfig: aiConfig.webToolsConfig,
+    mapToolsPort: createMapToolsPort({
+      db: services.db,
+      botId,
+      getConfig: () => aiConfig.mapToolsConfig,
+    }),
     unifiedSearchEnabled: aiConfig.unifiedSearchEnabled !== false,
     plugins: services.plugins,
     mediaTranscriptionPort: services.mediaTranscriptionPort,

@@ -63,6 +63,11 @@ function sanitizeAiConfig(config: Record<string, unknown>): Record<string, unkno
     }
     rest.webToolsConfig = settings;
   }
+  if (rest.mapToolsConfig && typeof rest.mapToolsConfig === "object") {
+    const settings = { ...(rest.mapToolsConfig as Record<string, unknown>) };
+    if (settings.googlePlaces) settings.googlePlaces = withoutKeys(settings.googlePlaces);
+    rest.mapToolsConfig = settings;
+  }
   if (rest.githubToolsConfig && typeof rest.githubToolsConfig === "object") {
     const {
       encryptedToken: _githubToken,

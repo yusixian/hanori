@@ -43,6 +43,7 @@ import {
 } from "../services/ai-config-schema.js";
 import type { ModelCapabilityService } from "../services/model-capability-service.js";
 import { decrypt, encrypt, maskToken } from "../utils/crypto.js";
+import { getMapPlacesMonthlyUsage, testMapToolsConnection } from "../services/map-places.js";
 import { createDataFilesLoader } from "../utils/data-files-loader.js";
 import {
   DEFAULT_MODEL_DISCOVERY_PATH,
@@ -1036,6 +1037,36 @@ export function botsRoutes(
         revision: saveResult.revision,
       });
     })
+    .get("/:botId/map-tools/usage", async (c) => {
+      const botId = c.req.param("botId");
+      const [bot] = await db.select().from(bots).where(eq(bots.id, botId)).limit(1);
+      if (!bot) return c.json({ ok: false as const, error: "Bot not found" }, 404);
+      const usage = await getMapPlacesMonthlyUsage(db, botId);
+      return c.json({ ok: true as const, data: usage });
+    })
+    .post(
+      "/:botId/map-tools/test",
+      zValidator(
+        "json",
+        z.object({
+          apiKey: z.string().optional(),
+          photonFallback: z.boolean().optional(),
+        }),
+      ),
+      async (c) => {
+        const botId = c.req.param("botId");
+        const body = c.req.valid("json");
+        const [bot] = await db.select().from(bots).where(eq(bots.id, botId)).limit(1);
+        if (!bot) return c.json({ ok: false as const, error: "Bot not found" }, 404);
+        const storedKey = bot.aiConfig?.mapToolsConfig?.googlePlaces?.apiKey;
+        const apiKey = body.apiKey?.trim() || storedKey;
+        const result = await testMapToolsConnection({
+          apiKey,
+          photonFallback: body.photonFallback ?? bot.aiConfig?.mapToolsConfig?.photonFallback,
+        });
+        return c.json({ ok: true as const, data: result });
+      },
+    )
     .get(
       "/:botId/conversations",
       zValidator(

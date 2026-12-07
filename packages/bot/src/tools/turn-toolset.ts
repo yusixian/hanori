@@ -47,6 +47,8 @@ import {
 } from "./bot-memory.js";
 import { createDanbooruTools } from "./danbooru.js";
 import { createFileTools } from "./file-tools.js";
+import { createMapTools } from "./map.js";
+import type { MapToolsPort } from "@cos-tool-bot/shared";
 import { createGenerationLibraryTools } from "./generation-library.js";
 import { createGitHubTools, type GitHubToolsOptions } from "./github.js";
 import { createImageGenerationTools } from "./image-generation.js";
@@ -80,6 +82,7 @@ export interface TurnToolsetConfig {
   messageConfig?: MessageConfig;
   stickerPacks?: readonly string[];
   webTools?: Readonly<Record<string, Tool>>;
+  mapToolsPort?: MapToolsPort;
   unifiedSearchEnabled?: boolean;
   plugins?: PluginRuntimePort;
   artworkToolsConfig?: ArtworkToolsConfig;
@@ -429,6 +432,14 @@ export async function createTurnToolset(input: TurnToolsetInput): Promise<TurnTo
     ...telegramTools,
     ...behaviorTools,
     ...config.webTools,
+    ...(config.mapToolsPort?.canAccess({ isAdmin })
+      ? createMapTools({
+          port: config.mapToolsPort,
+          api,
+          chatId,
+          replyToMessageId: entry.kind === "reply" ? entry.message.id : undefined,
+        })
+      : {}),
     ...input.delegation?.(libraryActor, researcherPlugins),
     ...(entry.kind === "reply" ? createReplyGitHubTools(input, entry, isAdmin) : {}),
     ...artworkTools,

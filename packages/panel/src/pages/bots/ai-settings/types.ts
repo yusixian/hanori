@@ -5,6 +5,7 @@ import {
   type AiConfigPublic,
   type AiTriggerConfig,
   type ModelCapability,
+  type MapToolsConfigPublic,
   type WebToolsConfigPublic,
   type GitHubToolsConfigPublic,
 } from "@cos-tool-bot/shared";
@@ -28,6 +29,12 @@ export const DEFAULT_TRIGGER: AiTriggerConfig = {
 
 export const DEFAULT_WEB_TOOLS: WebToolsConfigPublic = {
   enabled: false,
+};
+
+export const DEFAULT_MAP_TOOLS: MapToolsConfigPublic = {
+  enabled: true,
+  photonFallback: true,
+  accessScope: "inherit_ai",
 };
 
 export const DEFAULT_AGENT_TOOLS: AgentToolsConfig = {

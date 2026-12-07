@@ -50,6 +50,7 @@ import type {
   GenerationLibraryPort,
   ImageOcrConfig,
   ImageGenerationPort,
+  MapToolsPort,
   MemoryCallbacks,
   MemoryConfig,
   MediaTranscriptionPort,
@@ -241,6 +242,7 @@ export interface AiReplyConfig extends PromptSnapshotConfig {
   memory?: MemoryCallbacks;
   stickerPacks?: string[];
   webToolsConfig?: WebToolsConfig;
+  mapToolsPort?: MapToolsPort;
   unifiedSearchEnabled?: boolean;
   plugins?: PluginRuntimePort;
   mediaTranscriptionPort?: MediaTranscriptionPort;
@@ -2239,6 +2241,7 @@ export function createAiReplyHandler(
           messageConfig: turnMessageConfig,
           stickerPacks: config.stickerPacks,
           webTools,
+          mapToolsPort: config.mapToolsPort,
           unifiedSearchEnabled: config.unifiedSearchEnabled === true,
           plugins: config.plugins,
           artworkToolsConfig: config.artworkToolsConfig,
