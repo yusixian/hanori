@@ -1,4 +1,5 @@
 import type { HarnessTopicSuggestion } from "@cos-tool-bot/database";
+import { simplifyModelJsonSchema } from "@cos-tool-bot/shared";
 import { type JSONValue, type Tool, jsonSchema, tool } from "ai";
 import { z } from "zod";
 import { SUGGESTION_ARGS_LIMIT } from "./assistant-render.js";
@@ -47,7 +48,9 @@ function readTool<S extends z.ZodType>(
   return tool({
     description,
     inputSchema: jsonSchema<z.infer<S>>(
-      z.toJSONSchema(schema, { unrepresentable: "any", io: "input" }) as JSONValue,
+      simplifyModelJsonSchema(
+        z.toJSONSchema(schema, { unrepresentable: "any", io: "input" }),
+      ) as JSONValue,
       {
         validate: (value) => {
           const parsed = schema.safeParse(value);

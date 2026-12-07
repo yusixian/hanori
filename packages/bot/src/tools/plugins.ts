@@ -1,4 +1,4 @@
-import type { PluginTurnSession } from "@cos-tool-bot/shared";
+import { simplifyModelJsonSchema, type PluginTurnSession } from "@cos-tool-bot/shared";
 import { jsonSchema, tool, type JSONValue, type Tool } from "ai";
 import { withToolEffect } from "./descriptors.js";
 
@@ -9,7 +9,7 @@ export function createPluginTools(session: PluginTurnSession): Record<string, To
       withToolEffect(
         tool({
           description: entry.description,
-          inputSchema: jsonSchema(entry.inputSchema as JSONValue),
+          inputSchema: jsonSchema(simplifyModelJsonSchema(entry.inputSchema) as JSONValue),
           execute: async (input, options) => {
             options.abortSignal?.throwIfAborted();
             try {

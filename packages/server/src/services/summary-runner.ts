@@ -2,14 +2,15 @@ import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { Database } from "@cos-tool-bot/database";
 import { chatSummaries, tokenUsage } from "@cos-tool-bot/database";
-import type {
-  AiConfigStored,
-  SummaryMode,
-  HistoryCoverage,
-  SummaryTrigger,
-  UsageGovernancePort,
+import {
+  redactDiagnosticText,
+  type AiConfigStored,
+  type SummaryMode,
+  type HistoryCoverage,
+  type SummaryTrigger,
+  type UsageGovernancePort,
 } from "@cos-tool-bot/shared";
-import { generateText } from "ai";
+import { APICallError, generateText } from "ai";
 import { countTokens } from "gpt-tokenizer";
 import type { Logger } from "pino";
 import { tryDecrypt } from "../utils/crypto.js";
@@ -220,6 +221,44 @@ export interface RunResult {
   error?: RunError;
   errorDetail?: string;
   coverage?: HistoryCoverage;
+}
+
+export function formatSummaryErrorDetail(err: unknown, secrets: readonly string[] = []): string {
+  const rawMessage = err instanceof Error ? err.message : String(err);
+  let formatted = rawMessage;
+  if (APICallError.isInstance(err)) {
+    const status = typeof err.statusCode === "number" ? `HTTP ${err.statusCode}` : undefined;
+    let upstreamCode: string | undefined;
+    let upstreamMessage: string | undefined;
+    if (typeof err.responseBody === "string" && err.responseBody.length <= 32_768) {
+      try {
+        const parsed = JSON.parse(err.responseBody) as Record<string, unknown>;
+        const errorObj =
+          parsed?.error && typeof parsed.error === "object"
+            ? (parsed.error as Record<string, unknown>)
+            : parsed;
+        if (typeof errorObj?.status === "string" && errorObj.status) {
+          upstreamCode = errorObj.status;
+        } else if (
+          (typeof errorObj?.code === "string" || typeof errorObj?.code === "number") &&
+          String(errorObj.code)
+        ) {
+          upstreamCode = String(errorObj.code);
+        }
+        if (typeof errorObj?.message === "string" && errorObj.message) {
+          upstreamMessage = errorObj.message;
+        }
+      } catch {
+        if (err.responseBody.trim()) {
+          upstreamMessage = err.responseBody.trim();
+        }
+      }
+    }
+    const prefix = [status, upstreamCode].filter(Boolean).join(" ");
+    const body = upstreamMessage ?? rawMessage;
+    formatted = prefix ? `[${prefix}] ${body}` : body;
+  }
+  return redactDiagnosticText(formatted, secrets).slice(0, 500);
 }
 
 export class SummaryRunner {
@@ -478,8 +517,11 @@ ${coverage.truncated ? "数据库查询已确认达到数量上限，仅总结�
           );
       }
       const durationMs = Date.now() - startedAt;
-      const detail = err instanceof Error ? err.message : String(err);
-      this.logger.warn({ err, botId: opts.botId, chatId: opts.chatId }, "Summary LLM call failed");
+      const detail = formatSummaryErrorDetail(err, [provider.apiKey]);
+      this.logger.warn(
+        { err, errorDetail: detail, botId: opts.botId, chatId: opts.chatId },
+        "Summary LLM call failed",
+      );
       const sumRow = await this.writeHistory({
         opts,
         windowStart,
@@ -487,7 +529,7 @@ ${coverage.truncated ? "数据库查询已确认达到数量上限，仅总结�
         messageCount: msgs.length,
         modelId,
         content: "",
-        errorMessage: detail.slice(0, 500),
+        errorMessage: detail,
         durationMs,
         promptTokens: aggregateUsage.inputTokens,
         completionTokens: aggregateUsage.outputTokens,

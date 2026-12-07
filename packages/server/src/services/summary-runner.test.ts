@@ -1,7 +1,9 @@
+import { APICallError } from "ai";
 import { countTokens } from "gpt-tokenizer";
 import { describe, expect, it } from "vitest";
 import {
   chunkSummaryMessages,
+  formatSummaryErrorDetail,
   newestRowsToChronological,
   SUMMARY_INPUT_TOKEN_BUDGET,
   summarizeBoundedChunks,
@@ -110,4 +112,29 @@ it("fails explicitly when model output cannot converge inside the merge budget",
     }),
   ).rejects.toThrow("could not reduce");
   expect(calls).toBe(2);
+});
+
+describe("formatSummaryErrorDetail", () => {
+  it("extracts readable upstream status and message from APICallError while redacting secrets", () => {
+    const apiErr = new APICallError({
+      message: "Bad Request",
+      url: "https://generativelanguage.googleapis.com/v1beta/models/gemini:generateContent",
+      requestBodyValues: {},
+      statusCode: 400,
+      responseBody: JSON.stringify({
+        error: {
+          code: 400,
+          status: "INVALID_ARGUMENT",
+          message:
+            "The specified schema produces a constraint that has too many states for serving (key=secret-token-123)",
+        },
+      }),
+    });
+
+    const detail = formatSummaryErrorDetail(apiErr, ["secret-token-123"]);
+    expect(detail).toContain("[HTTP 400 INVALID_ARGUMENT]");
+    expect(detail).toContain("too many states for serving");
+    expect(detail).not.toContain("secret-token-123");
+    expect(detail).toContain("[REDACTED]");
+  });
 });

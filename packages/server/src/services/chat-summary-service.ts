@@ -53,6 +53,7 @@ export type ManualReason =
 export interface TriggerManualResult {
   ok: boolean;
   reason?: ManualReason;
+  errorDetail?: string;
   summaryId?: number;
   contentHtml?: string;
   contentRaw?: string;
@@ -286,6 +287,7 @@ export class ChatSummaryService {
       return {
         ok: false,
         reason: (result.error as ManualReason) ?? "llm_failed",
+        ...(result.errorDetail ? { errorDetail: result.errorDetail } : {}),
         summaryId: result.summaryId,
         messageCount: result.messageCount,
         coverage: result.coverage,

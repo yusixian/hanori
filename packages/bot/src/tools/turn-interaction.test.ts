@@ -45,7 +45,7 @@ describe("turn interaction assembly", () => {
     { chatId: 42, userId: 42, artworkEnabled: false },
     { chatId: -1001, userId: 42, artworkEnabled: false },
     { chatId: -1001, userId: undefined, artworkEnabled: false },
-  ])("preserves names and schemas for %j", ({ chatId, userId, artworkEnabled }) => {
+  ])("preserves names and schemas for %j", async ({ chatId, userId, artworkEnabled }) => {
     const options = fixture();
     options.chatId = chatId;
     options.telegram.userId = userId;
@@ -67,8 +67,18 @@ describe("turn interaction assembly", () => {
     expect(asSchema(assembled.telegramTools.set_timer!.inputSchema).jsonSchema).not.toHaveProperty(
       "properties.seconds.maximum",
     );
+    expect(asSchema(assembled.telegramTools.set_timer!.inputSchema).jsonSchema).not.toHaveProperty(
+      "properties.seconds.minimum",
+    );
     expect(asSchema(assembled.telegramTools.set_timer!.inputSchema).jsonSchema).toMatchObject({
-      properties: { seconds: { minimum: 5 } },
+      properties: { seconds: { type: "number" } },
+    });
+    const timerValidate = asSchema(assembled.telegramTools.set_timer!.inputSchema).validate;
+    expect(await timerValidate?.({ seconds: 4, reason: "too short" })).toMatchObject({
+      success: false,
+    });
+    expect(await timerValidate?.({ seconds: 5, reason: "valid" })).toMatchObject({
+      success: true,
     });
   });
 

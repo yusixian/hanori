@@ -89,6 +89,7 @@ export interface SummaryRequest {
 export interface SummaryToolResult {
   ok: boolean;
   reason?: string;
+  errorDetail?: string;
   summaryId?: number;
   contentRaw?: string;
   messageCount?: number;

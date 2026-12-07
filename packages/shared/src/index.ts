@@ -78,6 +78,7 @@ export * from "./plugin-login.js";
 export * from "./search.js";
 export * from "./media-links.js";
 export * from "./media-transcript.js";
+export { simplifyModelJsonSchema } from "./json-schema.js";
 
 export * from "./media-jobs.js";
 export * from "./asr-settings.js";

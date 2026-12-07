@@ -1,4 +1,4 @@
-import { MAX_TOOL_CALLS_PER_REQUEST } from "@cos-tool-bot/shared";
+import { MAX_TOOL_CALLS_PER_REQUEST, simplifyModelJsonSchema } from "@cos-tool-bot/shared";
 import type { Tool, JSONValue } from "ai";
 import { jsonSchema } from "ai";
 import { z } from "zod";
@@ -12,7 +12,9 @@ export { normalizeUrlForCache } from "./descriptors.js";
  * omitted tool arguments, and JSON Schema without a validator does not reject bad input.
  */
 export function zodToAiSchema<T extends z.ZodType>(schema: T) {
-  const json = z.toJSONSchema(schema, { unrepresentable: "any", io: "input" });
+  const json = simplifyModelJsonSchema(
+    z.toJSONSchema(schema, { unrepresentable: "any", io: "input" }),
+  );
   return jsonSchema<z.infer<T>>(json as JSONValue, {
     validate: async (value) => {
       const parsed = await schema.safeParseAsync(value);

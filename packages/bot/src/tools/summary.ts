@@ -22,8 +22,16 @@ export function createSummaryTools(
                 z.object({ kind: z.literal("date"), day: z.enum(["today", "yesterday"]) }),
               ])
               .optional(),
-            since: z.string().datetime({ offset: true }).optional(),
-            until: z.string().datetime({ offset: true }).optional(),
+            since: z
+              .string()
+              .datetime({ offset: true })
+              .optional()
+              .describe("起始时间，ISO 8601 格式（含时区偏移，如 2026-04-01T00:00:00+08:00）"),
+            until: z
+              .string()
+              .datetime({ offset: true })
+              .optional()
+              .describe("结束时间，ISO 8601 格式（含时区偏移，如 2026-04-01T23:59:59+08:00）"),
             instructions: z.string().max(8000).optional(),
             maxMessages: z.number().int().min(1).max(2000).optional(),
           })
