@@ -227,6 +227,30 @@ export const TOOL_DESCRIPTORS: readonly ToolDescriptor[] = [
   { name: "write_file", statusLabel: "✏️ 写入文件...", effect: "mutating" },
   { name: "delete_file", statusLabel: "🗑️ 删除文件...", effect: "mutating" },
   { name: "save_received_file", statusLabel: "💾 保存文件...", effect: "mutating" },
+  // Map & Places tools
+  {
+    name: "search_places",
+    statusLabel: "📍 搜索地点...",
+    effect: "read_only",
+    callLimit: 24,
+    cacheKey: queryCacheKey,
+  },
+  {
+    name: "search_nearby",
+    statusLabel: "🧭 搜索附近地点...",
+    effect: "read_only",
+    callLimit: 24,
+    cacheKey: (args) =>
+      `${Number(args.latitude ?? 0).toFixed(3)},${Number(args.longitude ?? 0).toFixed(3)}:${String(args.radiusMeters ?? 1000)}:${Array.isArray(args.includedTypes) ? args.includedTypes.join(",") : ""}`,
+  },
+  {
+    name: "get_place_details",
+    statusLabel: "🕒 查询地点详情...",
+    effect: "read_only",
+    callLimit: 24,
+    cacheKey: (args) => String(args.placeId ?? "").trim(),
+  },
+  { name: "send_venue", statusLabel: "🗺️ 发送位置卡片...", effect: "visible" },
   // Tools without a status line
   { name: "react_to_message", effect: "visible" },
   { name: "send_sticker", effect: "visible" },

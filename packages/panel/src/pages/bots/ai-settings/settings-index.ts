@@ -86,6 +86,12 @@ export const AI_SETTING_DEFINITIONS = [
     descriptionKey: "disclosures.webTools.description",
   },
   {
+    id: "map-tools",
+    section: "tools",
+    titleKey: "disclosures.mapTools.title",
+    descriptionKey: "disclosures.mapTools.description",
+  },
+  {
     id: "image-generation-receipt",
     section: "tools",
     titleKey: "disclosures.imageGenerationReceipt.title",

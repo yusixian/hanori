@@ -1,6 +1,7 @@
 import {
   DEFAULT_ENGAGEMENT_POLICY,
   DEFAULT_MODEL_RECOVERY,
+  toMapToolsConfigUpdate,
   toWebToolsConfigUpdate,
 } from "@cos-tool-bot/shared";
 import type { client } from "@/lib/client";
@@ -27,6 +28,7 @@ export interface AiConfigSaveInput {
   providerApiKeys: Record<string, string>;
   webSearchApiKey: string;
   webImageApiKey: string;
+  mapGoogleApiKey?: string;
   embeddingApiKey: string;
   engagementApiKey?: string;
 }
@@ -89,6 +91,7 @@ export function buildAiConfigSaveBody(input: AiConfigSaveInput): AiConfigSaveBod
       search: webSearchApiKey,
       imageGeneration: webImageApiKey,
     }),
+    mapToolsConfig: toMapToolsConfigUpdate(config.mapToolsConfig, input.mapGoogleApiKey),
     imageGenerationReceiptConfig: config.imageGenerationReceiptConfig,
     agentToolsConfig: config.agentToolsConfig,
     githubToolsConfig: config.githubToolsConfig

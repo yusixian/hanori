@@ -2,6 +2,7 @@ import { EMBEDDING_DIMENSIONS } from "@cos-tool-bot/database";
 import {
   DEFAULT_AI_EXECUTION_CONFIG,
   DEFAULT_ENGAGEMENT_POLICY,
+  toMapToolsConfigPublic,
   toWebToolsConfigPublic,
 } from "@cos-tool-bot/shared";
 import type {
@@ -133,6 +134,7 @@ export function toAiConfigPublic(config: AiConfigStored | null | undefined): AiC
     memoryConfig: migrated.memoryConfig,
     stickerPacks: migrated.stickerPacks,
     webToolsConfig: toWebToolsConfigPublic(migrated.webToolsConfig),
+    mapToolsConfig: toMapToolsConfigPublic(migrated.mapToolsConfig),
     unifiedSearchEnabled: migrated.unifiedSearchEnabled !== false,
     imageGenerationReceiptConfig: migrated.imageGenerationReceiptConfig,
     agentToolsConfig: migrated.agentToolsConfig,

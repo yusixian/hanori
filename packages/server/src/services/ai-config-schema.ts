@@ -226,6 +226,21 @@ export const aiConfigSchema = z
           .optional(),
       })
       .optional(),
+    mapToolsConfig: z
+      .object({
+        enabled: z.boolean(),
+        googlePlaces: z
+          .object({
+            apiKey: z.string().optional(),
+            detailTier: z.enum(["pro", "enterprise"]).optional(),
+            defaultLanguage: z.string().trim().min(2).max(20).optional(),
+            monthlyCap: z.number().int().min(0).max(1_000_000).optional(),
+          })
+          .optional(),
+        photonFallback: z.boolean().optional(),
+        accessScope: z.enum(["inherit_ai", "admin"]).optional(),
+      })
+      .optional(),
     imageGenerationReceiptConfig: z
       .object({
         promptPreviewLength: z

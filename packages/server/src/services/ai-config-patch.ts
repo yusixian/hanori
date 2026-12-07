@@ -5,6 +5,7 @@ import { EMBEDDING_DIMENSIONS } from "@cos-tool-bot/database";
 import {
   DEFAULT_AI_EXECUTION_CONFIG,
   DEFAULT_ENGAGEMENT_POLICY,
+  mergeMapToolsConfigUpdate,
   mergeWebToolsConfigUpdate,
   resolveImageGenerationReceiptConfig,
 } from "@cos-tool-bot/shared";
@@ -359,6 +360,10 @@ export function absorbAiConfigPatch(input: AbsorbAiConfigPatchInput): AiConfigSt
     webToolsConfig: mergeWebToolsConfigUpdate(
       existingMigrated?.webToolsConfig,
       patch.webToolsConfig,
+    ),
+    mapToolsConfig: mergeMapToolsConfigUpdate(
+      existingMigrated?.mapToolsConfig,
+      patch.mapToolsConfig,
     ),
     unifiedSearchEnabled:
       patch.unifiedSearchEnabled ?? existingMigrated?.unifiedSearchEnabled ?? true,

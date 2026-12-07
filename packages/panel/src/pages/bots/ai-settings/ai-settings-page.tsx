@@ -22,6 +22,7 @@ import type {
   BotWithStatus,
   SummaryConfigStored,
   TimeoutConfig,
+  MapToolsConfigPublic,
   WebToolsConfigPublic,
   GitHubToolsConfigPublic,
 } from "@cos-tool-bot/shared";
@@ -92,6 +93,7 @@ import { SummaryConfigSection } from "./sections/summary-config-section";
 import { ImageOcrConfigSection } from "./sections/image-ocr-config-section";
 import { ImageGenerationReceiptSection } from "./sections/image-generation-receipt-section";
 import { WebToolsSection } from "./sections/web-tools-section";
+import { MapToolsSection } from "./sections/map-tools-section";
 import { UnifiedSearchSection } from "./sections/unified-search-section";
 import { ExecutionConfigSection } from "./sections/execution-config-section";
 import {
@@ -103,6 +105,7 @@ import {
   DEFAULT_AGENT_TOOLS,
   DEFAULT_CONFIG,
   DEFAULT_GITHUB_TOOLS,
+  DEFAULT_MAP_TOOLS,
   DEFAULT_WEB_TOOLS,
 } from "./types";
 import type { GlobalAiSelection, StatusMessage } from "./types";
@@ -176,6 +179,7 @@ export function BotAiSettingsPage() {
   const [embeddingApiKey, setEmbeddingApiKey] = useState("");
   const [webSearchApiKey, setWebSearchApiKey] = useState("");
   const [webImageApiKey, setWebImageApiKey] = useState("");
+  const [mapGoogleApiKey, setMapGoogleApiKey] = useState("");
   const canManageBot = useCanManageBot();
   const [globalSelection, setGlobalSelection] = useState<GlobalAiSelection | null>(null);
   const [globalSelectionDraft, setGlobalSelectionDraft] = useState<GlobalAiSelectionDraft | null>(
@@ -377,6 +381,7 @@ export function BotAiSettingsPage() {
           setEngagementApiKey("");
           setWebSearchApiKey("");
           setWebImageApiKey("");
+          setMapGoogleApiKey("");
           setProviderApiKeys({});
           setTriggerWordsText(triggerText);
           setStickerPacksText(stickersText);
@@ -483,6 +488,7 @@ export function BotAiSettingsPage() {
       embeddingApiKey !== "" ||
       webSearchApiKey !== "" ||
       webImageApiKey !== "" ||
+      mapGoogleApiKey !== "" ||
       Object.keys(providerApiKeys).length > 0);
   const isSelectionDirty = Boolean(
     globalSelection &&
@@ -643,6 +649,7 @@ export function BotAiSettingsPage() {
           providerApiKeys,
           webSearchApiKey,
           webImageApiKey,
+          mapGoogleApiKey,
           embeddingApiKey,
           engagementApiKey,
         }),
@@ -705,6 +712,7 @@ export function BotAiSettingsPage() {
         setEngagementApiKey("");
         setWebSearchApiKey("");
         setWebImageApiKey("");
+        setMapGoogleApiKey("");
         setProviderApiKeys({});
         setExecutionConfig(nextExecution);
         setManagedProviderId((current) =>
@@ -880,6 +888,14 @@ export function BotAiSettingsPage() {
     setConfig((prev) => ({
       ...prev,
       webToolsConfig: { ...webCfg, ...prev.webToolsConfig, ...updates },
+    }));
+  };
+
+  const mapCfg = config.mapToolsConfig ?? DEFAULT_MAP_TOOLS;
+  const updateMapTools = (updates: Partial<MapToolsConfigPublic>) => {
+    setConfig((prev) => ({
+      ...prev,
+      mapToolsConfig: { ...mapCfg, ...prev.mapToolsConfig, ...updates },
     }));
   };
 
@@ -1503,6 +1519,20 @@ export function BotAiSettingsPage() {
                     onSearchApiKeyChange={setWebSearchApiKey}
                     onImageApiKeyChange={setWebImageApiKey}
                     onUpdate={updateWebTools}
+                  />
+                </SettingsDisclosureRow>
+                <SettingsDisclosureRow
+                  {...disclosureProps("map-tools")}
+                  title={t("disclosures.mapTools.title")}
+                  description={t("disclosures.mapTools.description")}
+                  summary={mapCfg.enabled ? t("common.enabled") : t("common.disabled")}
+                >
+                  <MapToolsSection
+                    botId={botId!}
+                    config={mapCfg}
+                    googleApiKey={mapGoogleApiKey}
+                    onGoogleApiKeyChange={setMapGoogleApiKey}
+                    onUpdate={updateMapTools}
                   />
                 </SettingsDisclosureRow>
                 <SettingsDisclosureRow

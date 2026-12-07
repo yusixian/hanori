@@ -53,3 +53,32 @@ export interface ArtworkToolsConfig {
 export const DEFAULT_ARTWORK_TOOLS_CONFIG: ArtworkToolsConfig = {
   enabled: false,
 };
+
+export type MapPlaceDetailTier = "pro" | "enterprise";
+
+export interface MapToolsConfig {
+  enabled: boolean;
+  googlePlaces?: {
+    apiKey?: string;
+    detailTier?: MapPlaceDetailTier;
+    defaultLanguage?: string;
+    /** Monthly hard cap for Google Places API calls across the bot (0 or undefined = unlimited). */
+    monthlyCap?: number;
+  };
+  /** Fall back to free Photon (Komoot) geocoder when Google Places is unconfigured or over monthlyCap. */
+  photonFallback?: boolean;
+  /** "inherit_ai" follows Bot AI whitelist/groups; "admin" restricts map tools to admins only. */
+  accessScope?: "inherit_ai" | "admin";
+}
+
+export interface MapToolsConfigPublic {
+  enabled: boolean;
+  googlePlaces?: {
+    hasApiKey?: boolean;
+    detailTier?: MapPlaceDetailTier;
+    defaultLanguage?: string;
+    monthlyCap?: number;
+  };
+  photonFallback?: boolean;
+  accessScope?: "inherit_ai" | "admin";
+}

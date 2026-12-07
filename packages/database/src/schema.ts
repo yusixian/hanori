@@ -1881,3 +1881,33 @@ export const promptVersions = pgTable(
   },
   (table) => [index("prompt_versions_bot_idx").on(table.botId, table.createdAt)],
 );
+
+export const mapPlacesCache = pgTable(
+  "map_places_cache",
+  {
+    cacheKey: text("cache_key").primaryKey(),
+    provider: text("provider").notNull(),
+    tier: text("tier").notNull(),
+    payload: jsonb("payload").$type<unknown>().notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [index("map_places_cache_expires_idx").on(table.expiresAt)],
+);
+
+export const mapPlacesUsage = pgTable(
+  "map_places_usage",
+  {
+    botId: uuid("bot_id")
+      .notNull()
+      .references(() => bots.id, { onDelete: "cascade" }),
+    monthKey: text("month_key").notNull(),
+    tier: text("tier").notNull(),
+    count: integer("count").notNull().default(0),
+    updatedAt: timestamp("updated_at")
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [primaryKey({ columns: [table.botId, table.monthKey, table.tier] })],
+);
