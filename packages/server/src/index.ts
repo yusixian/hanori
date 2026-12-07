@@ -7,6 +7,7 @@ import { createShutdownHandler, ShutdownSteps } from "./utils/shutdown.js";
 import { PluginManager } from "./services/plugins/manager.js";
 import { GitPluginArtifacts } from "./services/plugins/git-artifacts.js";
 import { createBuiltinMediaPlugins } from "./services/plugins/builtin-media.js";
+import { createBuiltinImageSearchPlugins } from "./services/plugins/builtin-image-search.js";
 import type { MediaTranscriptionPort } from "@cos-tool-bot/shared";
 import { MediaJobService } from "./services/media-jobs/service.js";
 import { formatMediaJobNotice } from "./services/media-jobs/notification.js";
@@ -202,7 +203,10 @@ const pluginManager = new PluginManager(
   db,
   env.ENCRYPTION_KEY,
   new GitPluginArtifacts(path.resolve(env.PLUGIN_DIRECTORY)),
-  createBuiltinMediaPlugins({ transcription: mediaTranscription, downloads: videoDownloads }),
+  [
+    ...createBuiltinMediaPlugins({ transcription: mediaTranscription, downloads: videoDownloads }),
+    ...createBuiltinImageSearchPlugins(),
+  ],
   (failure) => logger.warn(failure, "Plugin login failed"),
 );
 

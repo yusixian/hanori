@@ -13,6 +13,7 @@ import {
   type PluginManifest,
   type PluginRuntimePort,
   type PluginSession,
+  type PluginSessionHostContext,
   type PluginTurnSession,
 } from "@cos-tool-bot/shared";
 import { and, eq, sql } from "drizzle-orm";
@@ -513,7 +514,11 @@ export class PluginManager implements PluginRuntimePort {
     });
   }
 
-  async createSession(actor: PluginActor, signal?: AbortSignal): Promise<PluginTurnSession> {
+  async createSession(
+    actor: PluginActor,
+    signal?: AbortSignal,
+    hostContext?: PluginSessionHostContext,
+  ): Promise<PluginTurnSession> {
     if (this.stopped) throw new PluginRuntimeError("plugin_stopped");
     const output: PluginTurnSession = {
       tools: [],
@@ -575,6 +580,9 @@ export class PluginManager implements PluginRuntimePort {
                 actor: Object.freeze({ ...actor }),
                 configuration: Object.freeze(state.configuration),
                 signal: combined,
+                ...(row.source === "builtin" && hostContext?.turnImages
+                  ? { turnImages: hostContext.turnImages }
+                  : {}),
               });
               if (boundedSignal.aborted || disposed) {
                 await runPluginCall(

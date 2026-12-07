@@ -19,6 +19,7 @@ import type { ScheduledTaskPort } from "@cos-tool-bot/shared";
 import { imageToolCompletion } from "../utils/image-generation-status.js";
 import type { PluginRuntimePort, PluginTurnSession } from "@cos-tool-bot/shared";
 import type { RuntimeDiagnosticsPort, RuntimeDiagnosticEvent } from "@cos-tool-bot/shared";
+import { createPluginTurnImagePort } from "../tools/plugins.js";
 import { createAiTurnLogger } from "../utils/ai-turn-log.js";
 import {
   createTurnToolset,
@@ -2634,6 +2635,9 @@ export function createAiReplyHandler(
             },
             preserveQueuedMessage,
             stickerCache,
+            ...(imageBuffers.length > 0 || replyImageBuffers.length > 0
+              ? { turnImages: createPluginTurnImagePort(imageBuffers, replyImageBuffers) }
+              : {}),
             mcp: config.mcpTools,
             github: config.githubToolsConfig
               ? {

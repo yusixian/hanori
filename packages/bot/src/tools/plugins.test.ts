@@ -6,7 +6,7 @@ import type { BotContext } from "../context.js";
 import { createAiReplyHandler, type AiReplyConfig } from "../handlers/ai-reply.js";
 import { continueChat, type ContinueChatConfig } from "../services/continue-chat.js";
 import { PendingActionRegistry } from "../services/pending-actions.js";
-import { createPluginTools } from "./plugins.js";
+import { createPluginTools, createPluginTurnImagePort } from "./plugins.js";
 import { createToolsetConfig } from "./turn-toolset-test-helpers.js";
 
 const { streamTextMock } = vi.hoisted(() => ({ streamTextMock: vi.fn() }));
@@ -351,4 +351,21 @@ describe("reply plugin lifecycle", () => {
       }
     },
   );
+});
+
+describe("createPluginTurnImagePort", () => {
+  it("lists metadata without bytes and reads images by source and index", () => {
+    const port = createPluginTurnImagePort(
+      [{ buffer: Uint8Array.from([1, 2]), mimeType: "image/jpeg" }],
+      [{ buffer: Uint8Array.from([3, 4]), mimeType: "image/png" }],
+    );
+
+    expect(port.list()).toEqual([
+      { source: "current", index: 0, mimeType: "image/jpeg" },
+      { source: "reply", index: 0, mimeType: "image/png" },
+    ]);
+    expect(port.read("current", 0)?.bytes).toEqual(Uint8Array.from([1, 2]));
+    expect(port.read("reply", 0)?.mimeType).toBe("image/png");
+    expect(port.read("current", 1)).toBeUndefined();
+  });
 });

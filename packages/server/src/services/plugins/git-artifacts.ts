@@ -12,7 +12,12 @@ const MAX_STAGING_BYTES = 64 * 1024 * 1024;
 const DEADLINE_MS = 90_000;
 const COMMIT = /^[a-f0-9]{40}$(?![\s\S])/;
 const PLUGIN_ID = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)+$(?![\s\S])/;
-const RESERVED_IDS = new Set(["hanori.bilibili", "hanori.netease"]);
+const RESERVED_IDS = new Set([
+  "hanori.bilibili",
+  "hanori.netease",
+  "hanori.ytdlp",
+  "hanori.image-search",
+]);
 
 type ArtifactErrorCode =
   | "invalid_source"

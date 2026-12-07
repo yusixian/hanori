@@ -4,7 +4,13 @@ import type { QuoteSource } from "@cos-tool-bot/shared";
 import { createSummaryTools } from "./summary.js";
 import type { ChatSummaryCallback, ScheduledTaskPort } from "@cos-tool-bot/shared";
 import { createScheduledTaskTools } from "./scheduled-tasks.js";
-import type { PluginActor, PluginRuntimePort, PluginTurnSession } from "@cos-tool-bot/shared";
+import type {
+  PluginActor,
+  PluginRuntimePort,
+  PluginSessionHostContext,
+  PluginTurnImagePort,
+  PluginTurnSession,
+} from "@cos-tool-bot/shared";
 import { createPluginTools } from "./plugins.js";
 import type { RuntimeDiagnosticsPort } from "@cos-tool-bot/shared";
 import { createRuntimeDiagnosticTools } from "./runtime-diagnostics.js";
@@ -116,6 +122,7 @@ export interface ReplyTurn {
   /** A queued turn resolves its queue notice in place, which multi_message cannot do. */
   preserveQueuedMessage: boolean;
   stickerCache: Map<string, string[]>;
+  turnImages?: PluginTurnImagePort;
   mcp?: McpToolsOptions;
   github?: Pick<
     GitHubToolsOptions,
@@ -364,9 +371,15 @@ export async function createTurnToolset(input: TurnToolsetInput): Promise<TurnTo
     isPrivate: input.isPrivate,
     readOnly: entry.kind === "continue" || !personalized,
   };
+  const pluginHostContext: PluginSessionHostContext | undefined =
+    entry.kind === "reply" && entry.turnImages ? { turnImages: entry.turnImages } : undefined;
   const researcherPlugins = config.plugins
     ? (signal?: AbortSignal) =>
-        config.plugins!.createSession({ ...pluginActor, readOnly: true }, signal)
+        config.plugins!.createSession(
+          { ...pluginActor, readOnly: true },
+          signal,
+          ...(pluginHostContext ? [pluginHostContext] : []),
+        )
     : undefined;
 
   const quoteTools =
@@ -495,7 +508,11 @@ export async function createTurnToolset(input: TurnToolsetInput): Promise<TurnTo
     delete tools.multi_message;
   }
 
-  const pluginSession = await config.plugins?.createSession(pluginActor, input.signal);
+  const pluginSession = await config.plugins?.createSession(
+    pluginActor,
+    input.signal,
+    ...(pluginHostContext ? [pluginHostContext] : []),
+  );
   try {
     if (pluginSession) {
       const pluginTools = createPluginTools(pluginSession);

@@ -34,11 +34,29 @@ export interface PluginSession {
   dispose?(): void | Promise<void>;
 }
 
+export interface PluginTurnImage {
+  source: "current" | "reply";
+  index: number;
+  mimeType: string;
+  bytes: Uint8Array;
+}
+
+export interface PluginTurnImagePort {
+  list(): readonly { source: "current" | "reply"; index: number; mimeType: string }[];
+  read(source: "current" | "reply", index: number): PluginTurnImage | undefined;
+}
+
+export interface PluginSessionHostContext {
+  turnImages?: PluginTurnImagePort;
+}
+
 export interface PluginContext {
   actor: Readonly<PluginActor>;
   configuration: Readonly<PluginConfiguration>;
   /** Aborted when this session closes, its configuration changes, or the plugin stops. */
   signal: AbortSignal;
+  /** Host-provided per-turn image attachments for built-in plugins; never expose raw tokens or file_ids. */
+  readonly turnImages?: PluginTurnImagePort;
 }
 
 /** Default export of a prebuilt index.mjs; its metadata lives in hanori.plugin.json. */
@@ -57,7 +75,11 @@ export interface PluginTurnSession {
 }
 
 export interface PluginRuntimePort {
-  createSession(actor: PluginActor, signal?: AbortSignal): Promise<PluginTurnSession>;
+  createSession(
+    actor: PluginActor,
+    signal?: AbortSignal,
+    hostContext?: PluginSessionHostContext,
+  ): Promise<PluginTurnSession>;
 }
 
 export interface PluginCatalogEntry {

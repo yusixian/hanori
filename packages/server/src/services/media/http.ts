@@ -655,3 +655,75 @@ export async function sendMediaJsonDocument(
     },
   );
 }
+
+const PUBLIC_IMAGE_MIME_TYPES = [
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/bmp",
+  "image/avif",
+] as const;
+
+/** Fetch a public image URL with DNS-pinned SSRF checks, redirect validation, MIME and size bounds. */
+export async function fetchPublicImage(
+  input: string,
+  options: {
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    maxBytes?: number;
+    maxRedirects?: number;
+  } = {},
+): Promise<{ url: string; mimeType: string; bytes: Buffer }> {
+  let url = publicMediaUrl(input);
+  const timeoutMs = boundedInteger(options.timeoutMs ?? 15_000, 1, 60_000);
+  const maxBytes = boundedInteger(options.maxBytes ?? 10 * 1024 * 1024, 1, 20 * 1024 * 1024);
+  const maxRedirects = boundedInteger(options.maxRedirects ?? 3, 0, 5);
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(new MediaHttpError("timeout")), timeoutMs);
+  timer.unref();
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, timeout.signal])
+    : timeout.signal;
+  try {
+    for (let redirects = 0; redirects <= maxRedirects; redirects++) {
+      signal.throwIfAborted();
+      const address = await resolveAddress(url, signal);
+      const response = await requestPinned(
+        url,
+        address,
+        {
+          "User-Agent": "Hanori-Media/1",
+          Accept: "image/*,*/*;q=0.8",
+          "Accept-Encoding": "identity",
+        },
+        signal,
+      );
+      try {
+        signal.throwIfAborted();
+        const status = response.statusCode ?? 0;
+        if (REDIRECTS.has(status)) {
+          const location = response.headers.location;
+          if (!location || redirects === maxRedirects) throw new MediaHttpError("upstream_error");
+          url = publicMediaUrl(new URL(location, url).href);
+          continue;
+        }
+        assertStatus(status);
+        const rawMime = documentMime(response, PUBLIC_IMAGE_MIME_TYPES);
+        const mimeType = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+        const bytes = await abortable(boundedBody(response, maxBytes), signal);
+        return { url: url.href, mimeType, bytes };
+      } finally {
+        response.destroy();
+      }
+    }
+    throw new MediaHttpError("upstream_error");
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof MediaHttpError) throw error;
+    throw new MediaHttpError("upstream_error");
+  } finally {
+    clearTimeout(timer);
+  }
+}

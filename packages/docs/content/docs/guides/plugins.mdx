@@ -154,6 +154,14 @@ Bilibili 和网易云音乐插件在 Bot 配置页提供 **扫码登录**：
 - **查询与取消**：用 `get_video_download` 查状态、`cancel_video_download` 取消（状态保留 7 天，管理面板暂无视频任务详情页）。任务进入 `sending` 后取消无法保证阻止发送；状态为 `delivery_unknown` 时先去 Telegram 核对，系统不会自动重发。
 - **缓存与磁盘**：默认缓存 **30 分钟**、预算 **512 MB**、保留至少 **1024 MB** 空闲磁盘（缓存预算须 ≥ 单视频上限 × 2 + 1 MiB）。实例一次跑一个下载任务，与 ASR 共用转换服务按序执行；启动清残留，失败/取消立即清临时文件，过期清理不影响已发往 Telegram 的文件。
 
+## 以图搜图（SauceNAO）
+
+安装内置 **Image Search (SauceNAO)**（`hanori.image-search`）并按 Bot 启用后，即可在群聊或私聊中通过 `reverse_image_search` 查找插画出处、画师与来源链接：
+
+- **API Key 获取**：前往 [saucenao.com](https://saucenao.com/) 注册并登录，在 **Account → api** 页面复制你的 API Key，填入插件配置中（`secret: true` 加密存储，不回显）。
+- **输入来源**：支持从当前消息图片、被回复消息图片（通过 `imageIndices` 单次最多检索 4 张）或指定公网 `http(s)` 图片 URL（经公网地址、DNS 固定、MIME 与 10 MiB 上限校验后拉取）发起只读检索。
+- **置信度过滤**：默认最低相似度阈值为 **60%**；若无结果达到阈值，仅返回最多 1 条最高相似度的候选并标记 `lowConfidence: true`，提醒用户仅供参考。命中 Pixiv 或 X/Twitter 链接时，可继续衔接作品读取工具查看详情。
+
 ## 排查问题
 
 先确认三件事：插件已安装、目标 Bot 已启用、清单没有待审核提示；再核对链接格式和 Cookie。资源引用仅在当前回复有效，新一轮需重新查。

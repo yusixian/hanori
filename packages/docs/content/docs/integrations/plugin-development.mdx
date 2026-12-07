@@ -16,7 +16,7 @@ index.mjs
 
 - 入口须直接在 Node.js 22.19.0+ 运行：第三方依赖需预先打包，或只用 Node.js 内置模块，不能依赖宿主私有包、本地 `node_modules` 或安装后构建。
 - 安装器不跑依赖安装、构建脚本、Git hooks 或子模块更新，拒绝符号链接与子模块。发布树上限 512 个条目、32 MiB，清单上限 64 KiB。
-- 安装源为公开 `https://github.com/owner/repository` 加完整 40 位小写提交 SHA。宿主校验实际拉取的提交并固化版本；更新须保持同一插件 ID。`hanori.bilibili` 与 `hanori.netease` 保留给内置插件。
+- 安装源为公开 `https://github.com/owner/repository` 加完整 40 位小写提交 SHA。宿主校验实际拉取的提交并固化版本；更新须保持同一插件 ID。`hanori.bilibili`、`hanori.netease`、`hanori.ytdlp` 与 `hanori.image-search` 保留给内置插件。
 
 ## 清单与配置
 
