@@ -26,10 +26,10 @@ import type { Logger } from "pino";
 import type { AiConfigRuntime } from "./ai-config-runtime.js";
 import type { AffinityStore } from "./affinity-store.js";
 
-const SOOTHE_TIMEOUT_MS = 1_800;
-const REALTIME_TIMEOUT_MS = 12_000;
-const CARD_TIMEOUT_MS = 20_000;
-const BOOTSTRAP_TIMEOUT_MS = 18_000;
+const SOOTHE_TIMEOUT_MS = 5_000;
+const REALTIME_TIMEOUT_MS = 60_000;
+const CARD_TIMEOUT_MS = 60_000;
+const BOOTSTRAP_TIMEOUT_MS = 60_000;
 
 export interface AffinityBootstrapUserResult {
   telegramId: number;
@@ -206,7 +206,7 @@ export class AffinityAiService {
       const model = createLanguageModel(resolved.provider, resolved.modelId);
       const { text: raw } = await generateText({
         model,
-        maxOutputTokens: 128,
+        maxOutputTokens: 1024,
         abortSignal: AbortSignal.timeout(SOOTHE_TIMEOUT_MS),
         prompt: [
           "判断用户发来的这条消息是否在诚恳道歉、安抚、哄人或示好（足以让正在闹别扭的 Bot 顺毛）。",
@@ -217,7 +217,7 @@ export class AffinityAiService {
         ].join("\n"),
       });
 
-      const parsed = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "").trim()) as {
+      const parsed = parseJsonObject(raw) as {
         soothed?: boolean;
         reason?: string;
       };
@@ -269,7 +269,7 @@ export class AffinityAiService {
       const model = createLanguageModel(resolved.provider, resolved.modelId);
       const { text: raw } = await generateText({
         model,
-        maxOutputTokens: 1024,
+        maxOutputTokens: 4096,
         abortSignal: AbortSignal.timeout(REALTIME_TIMEOUT_MS),
         prompt: [
           "你是好感度实时裁判。根据用户刚刚对 Bot 说的话与 Bot 的回复，判断这句互动是否应触发好感度小幅升降。",
@@ -497,7 +497,7 @@ export class AffinityAiService {
 
       const { text } = await generateText({
         model,
-        maxOutputTokens: 2048,
+        maxOutputTokens: 4096,
         abortSignal: AbortSignal.timeout(CARD_TIMEOUT_MS),
         prompt: [
           "请以当前 Bot 的第一人称人设口吻，为正在查看好感度卡片的群友写一段生动、有活人感、有专属细节的「私下印象评价」。",
@@ -699,7 +699,7 @@ export class AffinityAiService {
 
       const { text: raw } = await generateText({
         model,
-        maxOutputTokens: 1536,
+        maxOutputTokens: 4096,
         abortSignal: AbortSignal.timeout(BOOTSTRAP_TIMEOUT_MS),
         prompt: [
           "你是好感度初始化评估员。请根据 Bot 对这位群友的历史档案与长期记忆，为 TA 评估一个合理的初始好感度分值（-15 到 65 之间）与 1~2 条心意锚点。",
