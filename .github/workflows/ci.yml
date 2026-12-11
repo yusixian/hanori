@@ -33,7 +33,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Install FFmpeg for media tests
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
       - name: Install pinned yt-dlp for extractor tests
         run: |
