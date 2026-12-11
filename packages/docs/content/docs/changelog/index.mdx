@@ -7,6 +7,7 @@ description: 各版本的新功能、修复记录与升级注意事项。
 
 ## 已发布版本
 
+- [v0.30.1：实验性 Telegram HTML 互动小卡片](/docs/changelog/v0.30.1) — 新增默认关闭的 Bot API 10.4 `sendWidget` 实验开关，开启后支持私聊 `/affinity` 精美 HTML 印象卡与通用私聊 `send_html_card` AI 工具，并在群聊或接口不支持时自动优雅降级。
 - [v0.30.0：好感度系统、Google Places 地图工具与 SauceNAO 以图搜图](/docs/changelog/v0.30.0) — 新增按用户维度的动态好感度系统（异步反思 + 防刷分双层护栏、心意锚点、闹别扭/顺毛短态、`/affinity` 人设印象卡、极简分模型设置与 Panel「管理员的大手」，#49），并包含 Google Places API (New) 地图工具（#47）与内置 SauceNAO 以图搜图插件（#48）。
 - [v0.29.2：精简 Gemini 工具 Schema 与总结错误摘要](/docs/changelog/v0.29.2) — 修复 Google AI Studio / Gemini 因工具 JSON Schema 状态数过多返回 `400 INVALID_ARGUMENT` 的问题（#46），并在总结失败时保留脱敏后的上游错误摘要。
 - [v0.29.1：群友印象回顾与生图确认修复](/docs/changelog/v0.29.1) — 修复 Telegram 生图确认后未提交的问题，补齐确认卡参数预览，账户设置新增系统诊断与健康中心，GitHub 工具直接使用已授权仓库，新增 GHCR 预构建镜像部署和 Shell 初始化脚本，将图片分类改为可选、直连默认端口改为 `43100`，并移除飞书 Webhook Bot 与邮件转发。
