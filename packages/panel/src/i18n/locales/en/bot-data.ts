@@ -263,6 +263,13 @@ export const botData = {
     deleteAnchor: "Delete anchor",
     eventsTitle: "Audit timeline",
     noEvents: "No affinity events yet.",
+    bootstrapFromHistory: "Bootstrap affinity from memories",
+    bootstrapping: "Scanning memories…",
+    bootstrapSingle: "Estimate from memories",
+    bootstrapDone:
+      "History scan finished: {{bootstrapped}} initialized, {{skipped}} skipped, {{failed}} failed.",
+    bootstrapFailed: "Could not bootstrap affinity from memories.",
+    bootstrapNoHistory: "No existing profile notes or memories found for this user yet.",
   },
   generationLibrary: {
     eyebrow: "Generation materials",

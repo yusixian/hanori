@@ -144,6 +144,32 @@ export function ProfileAffinityPanel({
     });
   };
 
+  const handleBootstrapSingle = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await client.api.bots[":botId"].affinities[":telegramId"].bootstrap.$post({
+        param: { botId, telegramId: String(telegramId) },
+        json: { force: true },
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setError(t("affinity.bootstrapFailed"));
+        return;
+      }
+      syncFromRecord(json.data.record);
+      setEvents(json.data.events);
+      setPreviewText(null);
+      if (json.data.result.status === "skipped" && json.data.result.reason === "no_history") {
+        setError(t("affinity.bootstrapNoHistory"));
+      }
+    } catch {
+      setError(t("affinity.bootstrapFailed"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleReset = async () => {
     setSaving(true);
     setError(null);
@@ -287,6 +313,18 @@ export function ProfileAffinityPanel({
             )}
             {t("affinity.previewPrompt")}
           </Button>
+          {canManage && !record.isLocked && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={saving}
+              onClick={() => void handleBootstrapSingle()}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {t("affinity.bootstrapSingle")}
+            </Button>
+          )}
           {canManage && (
             <Button
               type="button"

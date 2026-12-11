@@ -16,7 +16,18 @@ import {
 } from "@/lib/generation-library-client";
 import { cn } from "@/lib/utils";
 import type { CharacterBinding, CharacterRelation, LibraryCharacter } from "@cos-tool-bot/shared";
-import { Check, Heart, Loader2, Pencil, Plus, Search, Trash2, UserRound, X } from "lucide-react";
+import {
+  Check,
+  Heart,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+  UserRound,
+  X,
+} from "lucide-react";
 import { ProfileAffinityPanel } from "./profile-affinity-panel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -129,6 +140,11 @@ function BotProfilesContent({ botId }: { botId: string | undefined }) {
   const [showCreate, setShowCreate] = useState(false);
   const [bindingTelegramId, setBindingTelegramId] = useState<number | null>(null);
   const [affinityTelegramId, setAffinityTelegramId] = useState<number | null>(null);
+  const [bootstrappingAffinity, setBootstrappingAffinity] = useState(false);
+  const [bootstrapFeedback, setBootstrapFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
   const [affinitySummaries, setAffinitySummaries] = useState<
     Record<
       string,
@@ -238,7 +254,40 @@ function BotProfilesContent({ botId }: { botId: string | undefined }) {
     return () => {
       cancelled = true;
     };
-  }, [botId, profiles]);
+  }, [botId, profiles, refresh]);
+
+  const handleBatchBootstrapAffinity = async () => {
+    if (!botId || bootstrappingAffinity) return;
+    setBootstrappingAffinity(true);
+    setBootstrapFeedback(null);
+    try {
+      const res = await client.api.bots[":botId"].affinities.bootstrap.$post({
+        param: { botId },
+        json: { limit: 30 },
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setBootstrapFeedback({
+          type: "error",
+          text: t("affinity.bootstrapFailed"),
+        });
+        return;
+      }
+      const { bootstrapped, skipped, failed } = json.data;
+      setBootstrapFeedback({
+        type: "success",
+        text: t("affinity.bootstrapDone", { bootstrapped, skipped, failed }),
+      });
+      setRefresh((value) => value + 1);
+    } catch {
+      setBootstrapFeedback({
+        type: "error",
+        text: t("affinity.bootstrapFailed"),
+      });
+    } finally {
+      setBootstrappingAffinity(false);
+    }
+  };
 
   const refreshProfiles = () => {
     if (mutationError) {
@@ -547,21 +596,55 @@ function BotProfilesContent({ botId }: { botId: string | undefined }) {
             </span>
           )}
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          className="w-full shrink-0 sm:ml-auto sm:w-auto"
-          disabled={controlsDisabled}
-          onClick={() => {
-            setShowCreate(!showCreate);
-            setMutationError(null);
-            setSuccess(null);
-          }}
-        >
-          <Plus className="h-4 w-4" />
-          {t("profiles.add")}
-        </Button>
+        <div className="flex w-full flex-col gap-2 sm:ml-auto sm:w-auto sm:flex-row">
+          {canManageBot && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full shrink-0 sm:w-auto"
+              disabled={controlsDisabled || bootstrappingAffinity}
+              onClick={() => void handleBatchBootstrapAffinity()}
+            >
+              {bootstrappingAffinity ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Sparkles className="h-4 w-4" />
+              )}
+              {bootstrappingAffinity
+                ? t("affinity.bootstrapping")
+                : t("affinity.bootstrapFromHistory")}
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full shrink-0 sm:w-auto"
+            disabled={controlsDisabled}
+            onClick={() => {
+              setShowCreate(!showCreate);
+              setMutationError(null);
+              setSuccess(null);
+            }}
+          >
+            <Plus className="h-4 w-4" />
+            {t("profiles.add")}
+          </Button>
+        </div>
       </div>
+
+      {bootstrapFeedback && (
+        <p
+          role="status"
+          className={cn(
+            "rounded-lg border px-4 py-3 text-sm",
+            bootstrapFeedback.type === "success"
+              ? "border-success-border bg-success-soft text-success"
+              : "border-destructive/30 bg-destructive/10 text-destructive",
+          )}
+        >
+          {bootstrapFeedback.text}
+        </p>
+      )}
 
       {success && (
         <p

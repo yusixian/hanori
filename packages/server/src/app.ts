@@ -351,7 +351,7 @@ export function createApp(options: AppOptions) {
       botRunRoutes(new BotRunService(db, encryptionKey, undefined, options.logger)),
     )
     .route("/api/bots", botDebugRoutes(botPool))
-    .route("/api/bots", affinityRoutes(db))
+    .route("/api/bots", affinityRoutes(db, encryptionKey))
     .use("/api/github-app/*", requireAppAccess(auth, db))
     .use("/api/github-app/*", requireRoles(ownerOrAdmin))
     .route("/api/github-app", githubAppCallbackRoutes(db, githubAppService, botPool, baseURL))

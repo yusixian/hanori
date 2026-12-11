@@ -5,8 +5,11 @@ import { resolveAffinityConfig } from "@cos-tool-bot/shared";
 import { zValidator } from "@hono/zod-validator";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
+import type { Logger } from "pino";
 import { z } from "zod";
+import { AffinityAiService } from "../services/affinity-ai-service.js";
 import { AffinityStore } from "../services/affinity-store.js";
+import { toAiConfigRuntime } from "../services/ai-config-runtime.js";
 
 const manualPatchSchema = z.object({
   scopeChatId: z.number().int().nullable().optional(),
@@ -40,13 +43,22 @@ const updateAnchorSchema = z.object({
   isPinned: z.boolean().optional(),
 });
 
+const batchBootstrapSchema = z.object({
+  limit: z.number().int().min(1).max(50).optional(),
+});
+
+const singleBootstrapSchema = z.object({
+  force: z.boolean().optional(),
+});
+
 function parseTelegramId(raw: string): number | null {
   const value = Number(raw);
   return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
-export function affinityRoutes(db: Database) {
+export function affinityRoutes(db: Database, encryptionKey: string, logger?: Logger) {
   const store = new AffinityStore(db);
+  const affinityAi = new AffinityAiService(store, logger, undefined, db);
 
   async function loadBotConfig(botId: string) {
     const [bot] = await db
@@ -84,6 +96,52 @@ export function affinityRoutes(db: Database) {
             [...map.entries()].map(([id, summary]) => [String(id), summary]),
           ),
         });
+      },
+    )
+    .post("/:botId/affinities/bootstrap", zValidator("json", batchBootstrapSchema), async (c) => {
+      const botId = c.req.param("botId");
+      const bot = await loadBotConfig(botId);
+      if (!bot) return c.json({ ok: false as const, error: "Bot not found" }, 404);
+      const aiRuntime = toAiConfigRuntime(bot.aiConfig, encryptionKey);
+      if (!aiRuntime?.activeProvider) {
+        return c.json({ ok: false as const, error: "Bot AI provider is not configured" }, 400);
+      }
+      const body = c.req.valid("json");
+      const summary = await affinityAi.bootstrapBotFromHistory({
+        botId,
+        aiRuntime,
+        limit: body.limit,
+      });
+      return c.json({ ok: true as const, data: summary });
+    })
+    .post(
+      "/:botId/affinities/:telegramId/bootstrap",
+      zValidator("json", singleBootstrapSchema),
+      async (c) => {
+        const botId = c.req.param("botId");
+        const telegramId = parseTelegramId(c.req.param("telegramId"));
+        if (telegramId === null) {
+          return c.json({ ok: false as const, error: "Invalid telegramId" }, 400);
+        }
+        const bot = await loadBotConfig(botId);
+        if (!bot) return c.json({ ok: false as const, error: "Bot not found" }, 404);
+        const aiRuntime = toAiConfigRuntime(bot.aiConfig, encryptionKey);
+        if (!aiRuntime?.activeProvider) {
+          return c.json({ ok: false as const, error: "Bot AI provider is not configured" }, 400);
+        }
+        const body = c.req.valid("json");
+        const result = await affinityAi.bootstrapUserFromHistory({
+          botId,
+          aiRuntime,
+          telegramId,
+          scopeChatId: null,
+          force: body.force ?? true,
+        });
+        const record =
+          result.record ??
+          (await store.getOrCreateRecord(botId, telegramId, bot.aiConfig?.affinityConfig, null));
+        const events = await store.listEvents({ botId, telegramId, limit: 40 });
+        return c.json({ ok: true as const, data: { result, record, events } });
       },
     )
     .get("/:botId/affinities/:telegramId", async (c) => {

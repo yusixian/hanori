@@ -263,6 +263,13 @@ export const botData = {
     deleteAnchor: "删除锚点",
     eventsTitle: "变更审计时间线",
     noEvents: "暂无好感度变更记录。",
+    bootstrapFromHistory: "从历史记忆补扫好感度",
+    bootstrapping: "正在扫描历史记忆…",
+    bootstrapSingle: "按记忆初评",
+    bootstrapDone:
+      "历史记忆初评完成：初始化 {{bootstrapped}} 人，跳过 {{skipped}} 人，失败 {{failed}} 人。",
+    bootstrapFailed: "从历史记忆补扫好感度失败，请确认 Bot 已配置可用 AI 模型。",
+    bootstrapNoHistory: "这位群友还没有足够的历史档案或记忆可供初评。",
   },
   generationLibrary: {
     eyebrow: "生图素材",

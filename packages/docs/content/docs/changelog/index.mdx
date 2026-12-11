@@ -7,6 +7,7 @@ description: 各版本的新功能、修复记录与升级注意事项。
 
 ## 已发布版本
 
+- [v0.32.1：基于历史档案与记忆的好感度初始补扫](/docs/changelog/v0.32.1) — 老群友首次发 `/affinity` 时自动按既有档案与长期记忆一次性初评好感度与心意锚点（`-15 ~ +65`，防刷不重复），并在 Panel 群友档案页新增「从历史记忆补扫好感度」批量按钮与单人「按记忆初评」按钮。
 - [v0.32.0：可插拔动态网页渲染器（Crawl4AI / Firecrawl / Jina）与 `/affinity` 智能刷新](/docs/changelog/v0.32.0) — 为 `fetch_webpage` 新增可插拔 JS 渲染后端与 SPA 空壳自动回退（#33），附带可选 Crawl4AI Compose 配置；同时修复 `/affinity` 在新互动或分值变化后未自动刷新的问题，并支持 `/affinity refresh` 手动刷新。
 - [v0.31.1：实时高频好感度反馈与回复内联角标](/docs/changelog/v0.31.1) — Bot 回复后由轻量模型异步评估互动变化，触发升降时直接在回复末尾追加好感度角标（如 `💗 好感度 +2 · 偏爱 (100/100)`），内置短冷却与防口嗨刷分护栏，并在 Panel 开放完整配置。
 - [v0.31.0：作品看图上下文、长网页分段读取、记忆自然衰减与 Token 缓存诊断](/docs/changelog/v0.31.0) — 新增 `view_artwork_images` 让模型看懂 Pixiv/X 配图（#45）、`fetch_webpage` 分页与 Markdown 直读（#29）、长期记忆 60 天自然淡出与偏好/约定豁免（#31），以及 `get_runtime_status` 查看 24h LLM Token 与缓存命中率（#27）。

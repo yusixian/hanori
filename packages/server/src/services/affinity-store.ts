@@ -1097,6 +1097,121 @@ export class AffinityStore {
       .where(eq(userAffinities.id, affinityId));
   }
 
+  async hasAnyEvents(affinityId: number): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: affinityEvents.id })
+      .from(affinityEvents)
+      .where(eq(affinityEvents.affinityId, affinityId))
+      .limit(1);
+    return Boolean(row);
+  }
+
+  async applyBootstrapScore(params: {
+    botId: string;
+    telegramId: number;
+    scopeChatId?: number | null;
+    configInput?: Partial<AffinityConfig> | null;
+    score: number;
+    reason: string;
+    anchors?: Array<{ kind: AffinityAnchorKind; content: string }>;
+    force?: boolean;
+  }): Promise<
+    | {
+        applied: true;
+        scoreBefore: number;
+        scoreAfter: number;
+        record: UserAffinityRecord;
+      }
+    | {
+        applied: false;
+        skippedReason: "locked" | "already_scored" | "already_initialized";
+        record: UserAffinityRecord;
+      }
+  > {
+    const config = resolveAffinityConfig(params.configInput);
+    const scopeChatId = params.scopeChatId ?? null;
+    const row = await this.ensureRow(params.botId, params.telegramId, scopeChatId);
+    const now = this.now();
+
+    if (row.isLocked) {
+      const anchors = await this.listAnchorsForAffinity(row.id);
+      return {
+        applied: false,
+        skippedReason: "locked",
+        record: serializeRecord(row, anchors, config, now),
+      };
+    }
+
+    if (!params.force) {
+      if (row.score !== 0) {
+        const anchors = await this.listAnchorsForAffinity(row.id);
+        return {
+          applied: false,
+          skippedReason: "already_scored",
+          record: serializeRecord(row, anchors, config, now),
+        };
+      }
+      if (await this.hasAnyEvents(row.id)) {
+        const anchors = await this.listAnchorsForAffinity(row.id);
+        return {
+          applied: false,
+          skippedReason: "already_initialized",
+          record: serializeRecord(row, anchors, config, now),
+        };
+      }
+    }
+
+    const boundedScore = Math.max(-15, Math.min(65, Math.round(params.score)));
+    const nextScore = row.baseFloor != null ? Math.max(row.baseFloor, boundedScore) : boundedScore;
+    const before = row.score;
+    const delta = nextScore - before;
+
+    const [updated] = await this.db
+      .update(userAffinities)
+      .set({
+        score: nextScore,
+        cachedCardText: null,
+        updatedAt: now,
+      })
+      .where(eq(userAffinities.id, row.id))
+      .returning();
+
+    await this.db.insert(affinityEvents).values({
+      affinityId: row.id,
+      botId: params.botId,
+      telegramId: params.telegramId,
+      scopeChatId,
+      origin: "system",
+      delta,
+      requestedDelta: delta,
+      scoreBefore: before,
+      scoreAfter: nextScore,
+      reason: params.reason.slice(0, 300),
+    });
+
+    for (const anchor of (params.anchors ?? []).slice(0, 2)) {
+      const cleaned = anchor.content.trim().slice(0, AFFINITY_MAX_ANCHOR_CHARS);
+      if (!cleaned) continue;
+      await this.addAnchorInternal({
+        affinityId: row.id,
+        botId: params.botId,
+        telegramId: params.telegramId,
+        kind: anchor.kind,
+        content: cleaned,
+        isPinned: false,
+        origin: "consolidator",
+      });
+    }
+
+    const anchors = await this.listAnchorsForAffinity(row.id);
+    return {
+      applied: true,
+      scoreBefore: before,
+      scoreAfter: nextScore,
+      record: serializeRecord(updated ?? { ...row, score: nextScore }, anchors, config, now),
+    };
+  }
+
   async runDecayForBot(
     botId: string,
     configInput?: Partial<AffinityConfig> | null,
