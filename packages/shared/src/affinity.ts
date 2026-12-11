@@ -94,23 +94,42 @@ export interface AffinityCardConfig {
   cooldownMinutes: number;
 }
 
+export interface AffinityRealtimeConfig {
+  enabled: boolean;
+  showInlineBadge: boolean;
+  showScoreInBadge: boolean;
+  cooldownMinutes: number;
+  maxPositivePerTurn: number;
+  maxNegativePerTurn: number;
+}
+
 export interface AffinityConfig {
   enabled: boolean;
-  /** Optional lightweight model override for /affinity cards and sulking soothe checks. */
+  /** Optional lightweight model override for /affinity cards, sulking soothe, and realtime checks. */
   lightweightModel?: AffinityModelOverride;
   limits: AffinityLimitsConfig;
   decay: AffinityDecayConfig;
   sulking: AffinitySulkingConfig;
   card: AffinityCardConfig;
+  realtime?: AffinityRealtimeConfig;
   tiers?: Partial<Record<AffinityTierKey, AffinityTierOverride>>;
 }
+
+export const DEFAULT_AFFINITY_REALTIME_CONFIG: AffinityRealtimeConfig = {
+  enabled: true,
+  showInlineBadge: true,
+  showScoreInBadge: true,
+  cooldownMinutes: 5,
+  maxPositivePerTurn: 3,
+  maxNegativePerTurn: 5,
+};
 
 export const DEFAULT_AFFINITY_CONFIG: AffinityConfig = {
   enabled: false,
   limits: {
     maxPositivePerRun: 5,
     maxNegativePerRun: 10,
-    maxPositivePerDay: 8,
+    maxPositivePerDay: 15,
   },
   decay: {
     enabled: true,
@@ -127,6 +146,7 @@ export const DEFAULT_AFFINITY_CONFIG: AffinityConfig = {
     enabled: true,
     cooldownMinutes: 60,
   },
+  realtime: DEFAULT_AFFINITY_REALTIME_CONFIG,
 };
 
 export function resolveAffinityConfig(config?: Partial<AffinityConfig> | null): AffinityConfig {
@@ -169,6 +189,19 @@ export function resolveAffinityConfig(config?: Partial<AffinityConfig> | null): 
       enabled: config?.card?.enabled ?? DEFAULT_AFFINITY_CONFIG.card.enabled,
       cooldownMinutes:
         config?.card?.cooldownMinutes ?? DEFAULT_AFFINITY_CONFIG.card.cooldownMinutes,
+    },
+    realtime: {
+      enabled: config?.realtime?.enabled ?? DEFAULT_AFFINITY_REALTIME_CONFIG.enabled,
+      showInlineBadge:
+        config?.realtime?.showInlineBadge ?? DEFAULT_AFFINITY_REALTIME_CONFIG.showInlineBadge,
+      showScoreInBadge:
+        config?.realtime?.showScoreInBadge ?? DEFAULT_AFFINITY_REALTIME_CONFIG.showScoreInBadge,
+      cooldownMinutes:
+        config?.realtime?.cooldownMinutes ?? DEFAULT_AFFINITY_REALTIME_CONFIG.cooldownMinutes,
+      maxPositivePerTurn:
+        config?.realtime?.maxPositivePerTurn ?? DEFAULT_AFFINITY_REALTIME_CONFIG.maxPositivePerTurn,
+      maxNegativePerTurn:
+        config?.realtime?.maxNegativePerTurn ?? DEFAULT_AFFINITY_REALTIME_CONFIG.maxNegativePerTurn,
     },
     tiers: config?.tiers,
   };
@@ -380,6 +413,45 @@ export interface AffinitySootheResult {
   reason?: string;
 }
 
+export interface AffinityRealtimeResult {
+  changed: boolean;
+  delta: number;
+  scoreAfter?: number;
+  tier?: AffinityTierDefinition;
+  tierUpgraded?: boolean;
+  enteredSulking?: boolean;
+  reason?: string;
+  inlineBadge?: string;
+}
+
+export function formatAffinityInlineBadge(params: {
+  delta: number;
+  scoreAfter: number;
+  tier: AffinityTierDefinition;
+  tierUpgraded?: boolean;
+  enteredSulking?: boolean;
+  showScore: boolean;
+}): string {
+  const sign = params.delta > 0 ? `+${params.delta}` : `${params.delta}`;
+  const emoji = params.enteredSulking ? "💢" : params.delta > 0 ? "💗" : "💧";
+  const parts: string[] = [];
+  if (params.delta !== 0) {
+    parts.push(`${emoji} 好感度 ${sign}`);
+  } else if (params.enteredSulking) {
+    parts.push("💢 有点小别扭了");
+  }
+  const tierPart = params.showScore
+    ? `${params.tier.label} (${params.scoreAfter}/100)`
+    : params.tier.label;
+  parts.push(tierPart);
+  if (params.tierUpgraded) {
+    parts.push("关系升温啦✨");
+  } else if (params.enteredSulking && params.delta !== 0) {
+    parts.push("闹别扭中");
+  }
+  return parts.join(" · ");
+}
+
 export interface AffinityCallbacks {
   getPromptContext(params: {
     telegramId: number;
@@ -399,6 +471,14 @@ export interface AffinityCallbacks {
     privacyMode?: "normal" | "isolated" | "off";
     messageText: string;
   }): Promise<AffinitySootheResult>;
+  evaluateRealtimeTurn?(params: {
+    telegramId: number;
+    displayName: string;
+    chatId: number;
+    privacyMode?: "normal" | "isolated" | "off";
+    userMessage: string;
+    assistantReply: string;
+  }): Promise<AffinityRealtimeResult>;
   getAffinityCard?(params: {
     telegramId: number;
     displayName: string;

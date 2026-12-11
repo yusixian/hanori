@@ -161,6 +161,17 @@ export async function assembleAiReply(
           privacyMode: params.privacyMode,
           messageText: params.messageText,
         }),
+      evaluateRealtimeTurn: (params) =>
+        affinityAi.evaluateRealtimeTurn({
+          botId,
+          aiRuntime,
+          telegramId: params.telegramId,
+          displayName: params.displayName,
+          chatId: params.chatId,
+          privacyMode: params.privacyMode,
+          userMessage: params.userMessage,
+          assistantReply: params.assistantReply,
+        }),
       getAffinityCard: (params) =>
         affinityAi.generateAffinityCard({
           botId,

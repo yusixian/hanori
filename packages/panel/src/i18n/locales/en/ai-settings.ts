@@ -727,6 +727,14 @@ export const aiSettings = {
     sulkingDurationHours: "Auto-soothe duration (hours)",
     cardEnable: "Enable Telegram /affinity impression card",
     cardCooldownMinutes: "Impression card cooldown (minutes)",
+    realtimeEnable: "Enable per-turn realtime affinity feedback",
+    realtimeDescription:
+      "After each reply, evaluates interpersonal warmth or offense asynchronously via the lightweight model (zero TTFT impact) and appends an inline badge when affinity changes; immune to prompt-injection farming.",
+    realtimeShowBadge: "Append inline affinity badge to replies",
+    realtimeShowScore: "Show numeric score inside inline badge",
+    realtimeCooldownMinutes: "Positive realtime cooldown per user (minutes)",
+    realtimeMaxPositive: "Max realtime positive gain per turn",
+    realtimeMaxNegative: "Max realtime negative drop per turn",
     tiersTitle: "Relationship tiers & persona guidance",
     tiersDescription:
       "Leave empty to use default labels and guidance. Only semantic tiers are injected into prompts—never raw numeric scores.",

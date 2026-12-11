@@ -3474,6 +3474,40 @@ export function createAiReplyHandler(
         }
 
         if (
+          personalizationEnabled &&
+          config.affinityConfig?.enabled &&
+          config.affinityConfig.realtime?.enabled !== false &&
+          config.affinity?.evaluateRealtimeTurn &&
+          userId !== undefined &&
+          deliveredMessages.size > 0 &&
+          (retrievalQuery || messageText)
+        ) {
+          const deliveredEntries = [...deliveredMessages.entries()];
+          const lastDelivered = deliveredEntries.at(-1);
+          if (lastDelivered) {
+            const [targetMsgId, targetText] = lastDelivered;
+            const userInputForAffinity = retrievalQuery || messageText;
+            const showInlineBadge = config.affinityConfig.realtime?.showInlineBadge !== false;
+            void config.affinity
+              .evaluateRealtimeTurn({
+                telegramId: userId,
+                displayName: userName,
+                chatId,
+                privacyMode,
+                userMessage: userInputForAffinity,
+                assistantReply: assistantContent || targetText,
+              })
+              .then(async (result) => {
+                if (!result.changed || !result.inlineBadge || !showInlineBadge) return;
+                const nextText = `${targetText}\n\n${result.inlineBadge}`;
+                if (nextText.length > 4096) return;
+                await ctx.api.editMessageText(chatId, targetMsgId, nextText).catch(() => {});
+              })
+              .catch(() => {});
+          }
+        }
+
+        if (
           !isPrivate &&
           personalizationEnabled &&
           engagementPolicy?.mode !== "off" &&

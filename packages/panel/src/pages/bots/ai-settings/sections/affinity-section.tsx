@@ -342,6 +342,109 @@ export function AffinitySection({
           </div>
 
           <div className="space-y-3 border-t pt-4">
+            <div className="flex items-center gap-2">
+              <Switch
+                id="affinityRealtimeEnabled"
+                checked={resolved.realtime?.enabled ?? true}
+                onCheckedChange={(enabled) =>
+                  onUpdate({ realtime: { ...resolved.realtime!, enabled } })
+                }
+              />
+              <label htmlFor="affinityRealtimeEnabled" className="text-sm font-medium">
+                {t("affinity.realtimeEnable")}
+              </label>
+            </div>
+            <p className="text-muted-foreground text-xs">{t("affinity.realtimeDescription")}</p>
+            <div className="flex flex-wrap gap-5">
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="affinityRealtimeShowBadge"
+                  disabled={!(resolved.realtime?.enabled ?? true)}
+                  checked={resolved.realtime?.showInlineBadge ?? true}
+                  onCheckedChange={(showInlineBadge) =>
+                    onUpdate({ realtime: { ...resolved.realtime!, showInlineBadge } })
+                  }
+                />
+                <label htmlFor="affinityRealtimeShowBadge" className="text-sm">
+                  {t("affinity.realtimeShowBadge")}
+                </label>
+              </div>
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="affinityRealtimeShowScore"
+                  disabled={
+                    !(resolved.realtime?.enabled ?? true) ||
+                    !(resolved.realtime?.showInlineBadge ?? true)
+                  }
+                  checked={resolved.realtime?.showScoreInBadge ?? true}
+                  onCheckedChange={(showScoreInBadge) =>
+                    onUpdate({ realtime: { ...resolved.realtime!, showScoreInBadge } })
+                  }
+                />
+                <label htmlFor="affinityRealtimeShowScore" className="text-sm">
+                  {t("affinity.realtimeShowScore")}
+                </label>
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="space-y-1 text-sm">
+                <span>{t("affinity.realtimeCooldownMinutes")}</span>
+                <Input
+                  type="number"
+                  min={0}
+                  max={120}
+                  disabled={!(resolved.realtime?.enabled ?? true)}
+                  value={resolved.realtime?.cooldownMinutes ?? 5}
+                  onChange={(e) =>
+                    onUpdate({
+                      realtime: {
+                        ...resolved.realtime!,
+                        cooldownMinutes: Number(e.target.value),
+                      },
+                    })
+                  }
+                />
+              </label>
+              <label className="space-y-1 text-sm">
+                <span>{t("affinity.realtimeMaxPositive")}</span>
+                <Input
+                  type="number"
+                  min={0}
+                  max={10}
+                  disabled={!(resolved.realtime?.enabled ?? true)}
+                  value={resolved.realtime?.maxPositivePerTurn ?? 3}
+                  onChange={(e) =>
+                    onUpdate({
+                      realtime: {
+                        ...resolved.realtime!,
+                        maxPositivePerTurn: Number(e.target.value),
+                      },
+                    })
+                  }
+                />
+              </label>
+              <label className="space-y-1 text-sm">
+                <span>{t("affinity.realtimeMaxNegative")}</span>
+                <Input
+                  type="number"
+                  min={0}
+                  max={15}
+                  disabled={!(resolved.realtime?.enabled ?? true)}
+                  value={resolved.realtime?.maxNegativePerTurn ?? 5}
+                  onChange={(e) =>
+                    onUpdate({
+                      realtime: {
+                        ...resolved.realtime!,
+                        maxNegativePerTurn: Number(e.target.value),
+                      },
+                    })
+                  }
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="space-y-3 border-t pt-4">
             <div className="text-sm font-medium">{t("affinity.tiersTitle")}</div>
             <p className="text-muted-foreground text-xs">{t("affinity.tiersDescription")}</p>
             <div className="space-y-3">

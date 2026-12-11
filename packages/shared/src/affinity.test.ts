@@ -4,6 +4,7 @@ import {
   clampAffinityScore,
   computeAffinityDecay,
   computeGuardedAffinityDelta,
+  formatAffinityInlineBadge,
   resolveAffinityConfig,
   resolveAffinityTier,
 } from "./affinity.js";
@@ -58,7 +59,7 @@ describe("affinity shared helpers", () => {
       computeGuardedAffinityDelta({
         requestedDelta: 5,
         currentScore: 17,
-        positiveGainedLast24h: 7,
+        positiveGainedLast24h: 14,
         positiveEventsLast24h: 1,
         limits,
       }),
@@ -149,14 +150,25 @@ describe("affinity shared helpers", () => {
     ).toBeNull();
   });
 
-  it("resolves partial AffinityConfig with defaults", () => {
+  it("resolves partial AffinityConfig with defaults and formats inline badges", () => {
     const resolved = resolveAffinityConfig({
       enabled: true,
       lightweightModel: { providerId: "p1", modelId: "m-mini" },
     });
     expect(resolved.enabled).toBe(true);
     expect(resolved.lightweightModel).toEqual({ providerId: "p1", modelId: "m-mini" });
-    expect(resolved.limits.maxPositivePerDay).toBe(8);
+    expect(resolved.limits.maxPositivePerDay).toBe(15);
     expect(resolved.decay.graceDays).toBe(14);
+    expect(resolved.realtime?.enabled).toBe(true);
+
+    expect(
+      formatAffinityInlineBadge({
+        delta: 2,
+        scoreAfter: 82,
+        tier: resolveAffinityTier(82),
+        tierUpgraded: true,
+        showScore: true,
+      }),
+    ).toBe("💗 好感度 +2 · 偏爱 (82/100) · 关系升温啦✨");
   });
 });

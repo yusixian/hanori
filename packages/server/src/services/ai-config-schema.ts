@@ -348,6 +348,16 @@ export const aiConfigSchema = z
           enabled: z.boolean(),
           cooldownMinutes: z.number().int().min(0).max(1440),
         }),
+        realtime: z
+          .object({
+            enabled: z.boolean(),
+            showInlineBadge: z.boolean(),
+            showScoreInBadge: z.boolean(),
+            cooldownMinutes: z.number().int().min(0).max(120),
+            maxPositivePerTurn: z.number().int().min(0).max(10),
+            maxNegativePerTurn: z.number().int().min(0).max(15),
+          })
+          .optional(),
         tiers: z
           .object({
             guarded: z

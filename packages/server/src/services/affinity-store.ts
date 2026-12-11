@@ -579,6 +579,156 @@ export class AffinityStore {
     return { applied: true, scoreAfter: nextScore, effectiveDelta };
   }
 
+  async applyRealtimeUpdate(params: {
+    botId: string;
+    telegramId: number;
+    chatId: number;
+    privacyMode: UserPrivacyMode;
+    configInput?: Partial<AffinityConfig> | null;
+    requestedDelta: number;
+    reason: string;
+    triggerSulking?: boolean;
+    sulkingReason?: string | null;
+  }): Promise<{
+    applied: boolean;
+    effectiveDelta: number;
+    scoreAfter: number;
+    tier: ReturnType<typeof resolveAffinityTier>;
+    tierUpgraded: boolean;
+    enteredSulking: boolean;
+  }> {
+    const config = resolveAffinityConfig(params.configInput);
+    const realtime = config.realtime!;
+    const scopeChatId = resolveScopeChatId(params.privacyMode, params.chatId);
+    const now = this.now();
+    const row = await this.ensureRow(params.botId, params.telegramId, scopeChatId);
+    const currentTier = resolveAffinityTier(row.score, config.tiers);
+
+    if (!config.enabled || !realtime.enabled || params.privacyMode === "off" || row.isLocked) {
+      return {
+        applied: false,
+        effectiveDelta: 0,
+        scoreAfter: row.score,
+        tier: currentTier,
+        tierUpgraded: false,
+        enteredSulking: false,
+      };
+    }
+
+    let requested = Math.trunc(params.requestedDelta);
+    if (requested > 0 && realtime.cooldownMinutes > 0) {
+      const cooldownSince = new Date(now.getTime() - realtime.cooldownMinutes * 60 * 1000);
+      const recentCooldown = await this.db
+        .select({ id: affinityEvents.id })
+        .from(affinityEvents)
+        .where(
+          and(
+            eq(affinityEvents.affinityId, row.id),
+            eq(affinityEvents.origin, "system"),
+            eq(affinityEvents.operatorNote, "realtime"),
+            gt(affinityEvents.delta, 0),
+            gt(affinityEvents.createdAt, cooldownSince),
+          ),
+        )
+        .limit(1);
+      if (recentCooldown.length > 0) {
+        requested = 0;
+      }
+    }
+
+    const since = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const recentPositive = await this.db
+      .select({
+        total: sql<number>`coalesce(sum(${affinityEvents.delta}), 0)::int`,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(affinityEvents)
+      .where(
+        and(
+          eq(affinityEvents.affinityId, row.id),
+          inArray(affinityEvents.origin, ["consolidator", "system"]),
+          gt(affinityEvents.delta, 0),
+          gt(affinityEvents.createdAt, since),
+        ),
+      );
+
+    const { effectiveDelta, nextScore } = computeGuardedAffinityDelta({
+      requestedDelta: requested,
+      currentScore: row.score,
+      baseFloor: row.baseFloor,
+      isLocked: row.isLocked,
+      positiveGainedLast24h: recentPositive[0]?.total ?? 0,
+      positiveEventsLast24h: 0, // Realtime uses cooldown + daily cap instead of halving small +1/+2 deltas.
+      limits: {
+        maxPositivePerRun: realtime.maxPositivePerTurn,
+        maxNegativePerRun: realtime.maxNegativePerTurn,
+        maxPositivePerDay: config.limits.maxPositivePerDay,
+      },
+    });
+
+    const currentState = effectiveTransientState(row, now);
+    const shouldSulk =
+      Boolean(params.triggerSulking) &&
+      config.sulking.enabled &&
+      row.score >= config.sulking.minScoreToTrigger &&
+      currentState.transientState !== "sulking";
+
+    const afterTier = resolveAffinityTier(nextScore, config.tiers);
+    const tierUpgraded = compareAffinityTiers(afterTier.key, currentTier.key) > 0;
+
+    if (effectiveDelta === 0 && !shouldSulk) {
+      return {
+        applied: false,
+        effectiveDelta: 0,
+        scoreAfter: row.score,
+        tier: currentTier,
+        tierUpgraded: false,
+        enteredSulking: false,
+      };
+    }
+
+    await this.db
+      .update(userAffinities)
+      .set({
+        score: nextScore,
+        transientState: shouldSulk ? "sulking" : currentState.transientState,
+        sulkingReason: shouldSulk
+          ? params.sulkingReason?.trim().slice(0, 160) || params.reason.slice(0, 160)
+          : currentState.sulkingReason,
+        sulkingExpiresAt: shouldSulk
+          ? new Date(now.getTime() + config.sulking.defaultDurationHours * 60 * 60 * 1000)
+          : currentState.sulkingExpiresAt,
+        cachedCardText: null,
+      })
+      .where(eq(userAffinities.id, row.id));
+
+    await this.db.insert(affinityEvents).values({
+      affinityId: row.id,
+      botId: params.botId,
+      telegramId: params.telegramId,
+      scopeChatId,
+      origin: "system",
+      delta: effectiveDelta,
+      requestedDelta: Math.trunc(params.requestedDelta),
+      scoreBefore: row.score,
+      scoreAfter: nextScore,
+      stateTransition: shouldSulk ? "normal->sulking" : null,
+      reason: params.reason.trim().slice(0, 300) || "实时互动好感度变化",
+      sourceChatId: params.chatId,
+      sourceMessageIds: [],
+      operatorNote: "realtime",
+    });
+
+    return {
+      applied: true,
+      effectiveDelta,
+      scoreAfter: nextScore,
+      tier: afterTier,
+      tierUpgraded,
+      enteredSulking: shouldSulk,
+    };
+  }
+
   async sootheSulking(params: {
     botId: string;
     telegramId: number;
