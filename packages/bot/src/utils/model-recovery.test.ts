@@ -454,4 +454,76 @@ describe("model recovery request boundary", () => {
     expect(write.mock.calls[0]![0]).toEqual({ value: "fixed" });
     expect(recovery.repairUsages).toHaveLength(2);
   });
+
+  it("retries and falls back when high-demand stream error arrives after reasoning/text-start chunks", async () => {
+    const primaryStream = vi.fn<Model["doStream"]>().mockImplementation(async () => ({
+      stream: new ReadableStream({
+        start(c) {
+          c.enqueue({ type: "stream-start", warnings: [] });
+          c.enqueue({ type: "reasoning-start", id: "r1" });
+          c.enqueue({ type: "reasoning-delta", id: "r1", delta: "thinking..." });
+          c.enqueue({ type: "reasoning-end", id: "r1" });
+          c.enqueue({ type: "text-start", id: "t1" });
+          c.enqueue({
+            type: "error",
+            error: new Error(
+              "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+            ),
+          });
+          c.close();
+        },
+      }),
+    }));
+    const fallbackStream = vi.fn<Model["doStream"]>().mockImplementation(async () => ({
+      stream: new ReadableStream({
+        start(c) {
+          c.enqueue({ type: "stream-start", warnings: [] });
+          c.enqueue({ type: "text-start", id: "t1" });
+          c.enqueue({ type: "text-delta", id: "t1", delta: "recovered!" });
+          c.enqueue({ type: "text-end", id: "t1" });
+          c.enqueue({
+            type: "finish",
+            finishReason: { unified: "stop", raw: "stop" },
+            usage: success.usage,
+          });
+          c.close();
+        },
+      }),
+    }));
+
+    const recovery = createModelRecovery({
+      primary: selection("deal/gemini-4-hydrogen", vi.fn(), primaryStream),
+      fallback: selection("deepseek-v4.1-flash", vi.fn(), fallbackStream),
+      config: {
+        maxRetries: 1,
+        fallback: { providerId: "provider", modelId: "deepseek-v4.1-flash" },
+      },
+    });
+
+    const result = await recovery.model.doStream({ prompt: [] });
+    const reader = result.stream.getReader();
+    const textDeltas: string[] = [];
+    while (true) {
+      const next = await reader.read();
+      if (next.done) break;
+      if (next.value.type === "text-delta") textDeltas.push(next.value.delta);
+    }
+    expect(primaryStream).toHaveBeenCalledTimes(2);
+    expect(fallbackStream).toHaveBeenCalledTimes(1);
+    expect(textDeltas).toEqual(["recovered!"]);
+  });
+
+  it.each([
+    "Network connection lost.",
+    "分组 default 下模型 gpt-6.1 无可用渠道（distributor）",
+    "system cpu overloaded (current: 99.6%, threshold: 90%)",
+  ])("retries plain gateway Error: %s", async (message) => {
+    const run = vi
+      .fn<Model["doGenerate"]>()
+      .mockRejectedValueOnce(new Error(message))
+      .mockResolvedValueOnce(success);
+    const recovery = createModelRecovery({ primary: selection("a", run) });
+    await generateText({ model: recovery.model, prompt: "hi", maxRetries: 0 });
+    expect(run).toHaveBeenCalledTimes(2);
+  });
 });

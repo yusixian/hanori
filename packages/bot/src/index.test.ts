@@ -1009,5 +1009,14 @@ describe("buildUpdateErrorMessage", () => {
       "处理消息 1 时出错:\nUnknown error: boom",
     );
     expect(buildUpdateErrorMessage(1, "nope")).toBe("处理消息 1 时出错:\nUnknown error: nope");
+    const dbErr = new Error('Failed query: select "mode" from "user_privacy_settings"', {
+      cause: Object.assign(new Error('relation "user_privacy_settings" does not exist'), {
+        code: "42P01",
+      }),
+    });
+    expect(buildUpdateErrorMessage(2, dbErr)).toContain("[42P01 数据库表缺失");
+    expect(buildUpdateErrorMessage(2, dbErr)).toContain(
+      'relation "user_privacy_settings" does not exist',
+    );
   });
 });

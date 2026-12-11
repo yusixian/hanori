@@ -183,14 +183,30 @@ export class UserPrivacyService {
   }
 
   async getMode(botId: string, userId: number): Promise<UserPrivacyMode> {
-    const [row] = await this.db
-      .select({ mode: userPrivacySettings.mode })
-      .from(userPrivacySettings)
-      .where(and(eq(userPrivacySettings.botId, botId), eq(userPrivacySettings.userId, userId)))
-      .limit(1);
-    return row && PRIVACY_MODES.has(row.mode as UserPrivacyMode)
-      ? (row.mode as UserPrivacyMode)
-      : "normal";
+    const queryMode = async () => {
+      const [row] = await this.db
+        .select({ mode: userPrivacySettings.mode })
+        .from(userPrivacySettings)
+        .where(and(eq(userPrivacySettings.botId, botId), eq(userPrivacySettings.userId, userId)))
+        .limit(1);
+      return row && PRIVACY_MODES.has(row.mode as UserPrivacyMode)
+        ? (row.mode as UserPrivacyMode)
+        : ("normal" as const);
+    };
+    try {
+      return await queryMode();
+    } catch (error) {
+      const cause =
+        error instanceof Error ? (error.cause as Record<string, unknown> | undefined) : undefined;
+      const code = typeof cause?.code === "string" ? cause.code : "";
+      const msg = `${error instanceof Error ? error.message : String(error)} ${typeof cause?.message === "string" ? cause.message : ""}`;
+      const isTransientDb =
+        /^(57P0[123]|57014|53300|0800[036])$/.test(code) ||
+        /ECONNRESET|ETIMEDOUT|Connection terminated|connection closed/i.test(msg);
+      if (!isTransientDb) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return await queryMode();
+    }
   }
 
   async setMode(botId: string, userId: number, mode: UserPrivacyMode): Promise<void> {

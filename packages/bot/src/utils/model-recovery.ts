@@ -29,27 +29,55 @@ export interface RecoverySelection {
   providerOptions?: CallOptions["providerOptions"];
 }
 
+const GATEWAY_TRANSIENT_ERROR_RE =
+  /high demand|overloaded|temporarily unavailable|service unavailable|bad gateway|gateway timeout|rate limit|too many requests|try again later|network connection lost|connection reset|socket hang up|无可用渠道|负载已饱和|通道不可用|\b(?:429|502|503|504)\b/i;
+
+function extractErrorMessage(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === "object" && "message" in error) {
+    return String((error as { message?: unknown }).message ?? "");
+  }
+  return "";
+}
+
 function retryable(error: unknown): boolean {
+  const message = extractErrorMessage(error);
   if (APICallError.isInstance(error)) {
     const status = error.statusCode;
-    if (status === 401 || status === 403 || status === 404 || status === 422) return false;
-    // This is an upstream message parsing failure, not our tool schema validator.
-    if (status === 400) return /Failed to parse parameters from your message/i.test(error.message);
+    if (status === 401 || status === 404 || status === 422) return false;
+    if (status === 403) return GATEWAY_TRANSIENT_ERROR_RE.test(message);
+    // Upstream message parsing failure or relay "no available channel" error, not our tool schema validator.
+    if (status === 400) {
+      return (
+        /Failed to parse parameters from your message/i.test(message) ||
+        /无可用渠道|通道不可用/i.test(message)
+      );
+    }
     return (
       error.isRetryable ||
       status === 408 ||
       status === 409 ||
       status === 429 ||
-      (status !== undefined && status >= 500)
+      (status !== undefined && status >= 500) ||
+      GATEWAY_TRANSIENT_ERROR_RE.test(message)
     );
   }
-  if (!(error instanceof Error) || error.name === "AbortError") return false;
+  if (typeof error === "string") {
+    return GATEWAY_TRANSIENT_ERROR_RE.test(error);
+  }
+  if (!(error instanceof Error)) {
+    return message !== "" && GATEWAY_TRANSIENT_ERROR_RE.test(message);
+  }
+  if (error.name === "AbortError" || error.name === "AiRunCancelledError") return false;
   return (
     error.name === "TimeoutError" ||
+    error.name === "AI_JSONParseError" ||
     (error instanceof TypeError && /fetch failed|network|terminated/i.test(error.message)) ||
     /ECONNRESET|ETIMEDOUT|ECONNREFUSED|UND_ERR_(CONNECT_TIMEOUT|SOCKET)/.test(
       String((error.cause as { code?: string } | undefined)?.code ?? ""),
-    )
+    ) ||
+    GATEWAY_TRANSIENT_ERROR_RE.test(error.message)
   );
 }
 
@@ -234,13 +262,27 @@ export function createModelRecovery(options: {
                 return;
               }
               if (next.value.type === "error") throw next.value.error;
-              if (
-                !exposed &&
-                ["stream-start", "response-metadata", "raw"].includes(next.value.type)
-              ) {
-                // Do not retain raw provider chunks or unbounded metadata before commitment.
-                if (next.value.type !== "raw" && pending.length < 4) pending.push(next.value);
-                continue;
+              if (!exposed) {
+                if (
+                  next.value.type === "raw" ||
+                  next.value.type === "reasoning-start" ||
+                  next.value.type === "reasoning-delta" ||
+                  next.value.type === "reasoning-end"
+                ) {
+                  // Thinking/raw chunks have not exposed visible reply text or tool effects yet.
+                  continue;
+                }
+                if (next.value.type === "text-delta" && next.value.delta === "") {
+                  continue;
+                }
+                if (
+                  next.value.type === "stream-start" ||
+                  next.value.type === "response-metadata" ||
+                  next.value.type === "text-start"
+                ) {
+                  if (pending.length < 8) pending.push(next.value);
+                  continue;
+                }
               }
               if (next.value.type === "finish") streamSelections.push(streamSelection);
               exposed = true;

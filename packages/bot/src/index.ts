@@ -946,8 +946,16 @@ export function createBot(config: BotConfig) {
   bot.catch(async (err) => {
     const ctx = err.ctx;
     const errorMsg = buildUpdateErrorMessage(ctx.update.update_id, err.error);
+    const cause = extractErrorCause(err.error);
     logger.error(errorMsg);
-    config.onLog?.({ level: "error", message: errorMsg, meta: { updateId: ctx.update.update_id } });
+    config.onLog?.({
+      level: "error",
+      message: errorMsg,
+      meta: {
+        updateId: ctx.update.update_id,
+        ...(cause ? { cause } : {}),
+      },
+    });
     // Plain text on purpose: error descriptions are arbitrary strings and must
     // never be re-parsed as Markdown/HTML, or the error report itself fails.
     await ctx.resolveWait(errorMsg).catch(() => {});
@@ -961,11 +969,52 @@ export function createBot(config: BotConfig) {
   return bot;
 }
 
+const PG_ERROR_HINTS: Record<string, string> = {
+  "42P01": "数据库表缺失（可能未执行最新迁移）",
+  "42703": "数据库列缺失（可能未执行最新迁移）",
+  "57014": "数据库查询超时",
+  "53300": "数据库连接数已满",
+  "57P01": "数据库连接被服务端中断（可能正在重启）",
+  "57P02": "数据库异常重启中",
+  "57P03": "数据库正在启动恢复中",
+  "08000": "数据库连接异常",
+  "08003": "数据库连接不存在",
+  "08006": "数据库连接中断",
+};
+
+function extractErrorCause(
+  error: unknown,
+): { code?: string; message?: string; detail?: string } | null {
+  if (!(error instanceof Error) || !error.cause) return null;
+  const raw = error.cause as Record<string, unknown>;
+  const code = typeof raw.code === "string" && raw.code.trim() ? raw.code.trim() : undefined;
+  const message =
+    typeof raw.message === "string" && raw.message.trim()
+      ? raw.message.trim()
+      : typeof error.cause === "string"
+        ? error.cause.trim()
+        : undefined;
+  const detail =
+    typeof raw.detail === "string" && raw.detail.trim() ? raw.detail.trim() : undefined;
+  if (!code && !message && !detail) return null;
+  return {
+    ...(code ? { code } : {}),
+    ...(message ? { message } : {}),
+    ...(detail ? { detail } : {}),
+  };
+}
+
 export function buildUpdateErrorMessage(updateId: number, error: unknown): string {
   const head = `处理消息 ${updateId} 时出错:\n`;
   if (error instanceof GrammyError) return head + "Error in request: " + error.description;
   if (error instanceof HttpError) return head + "Could not contact Telegram: " + error;
-  return head + "Unknown error: " + ((error as Error)?.message ?? String(error));
+  const base = head + "Unknown error: " + ((error as Error)?.message ?? String(error));
+  const cause = extractErrorCause(error);
+  if (!cause) return base;
+  const hint = cause.code ? PG_ERROR_HINTS[cause.code] : undefined;
+  const codeTag = cause.code ? `[${cause.code}${hint ? ` ${hint}` : ""}] ` : "";
+  const detailSuffix = cause.detail ? ` (${cause.detail})` : "";
+  return `${base}\nCause: ${codeTag}${cause.message ?? ""}${detailSuffix}`.trimEnd();
 }
 
 export { WrapperContext, type BotContext } from "./context.js";
