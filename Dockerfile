@@ -8,7 +8,7 @@ RUN corepack enable
 WORKDIR /app
 
 # Keep optional Pi dependencies out of the main application image.
-FROM base AS app-runtime-deps
+FROM host-base AS app-runtime-deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/database/package.json packages/database/
@@ -18,7 +18,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
   pnpm install --frozen-lockfile --prod --ignore-scripts --filter @cos-tool-bot/server...
 
 # The worker runtime only needs Pi and its production dependency graph.
-FROM base AS worker-runtime-deps
+FROM host-base AS worker-runtime-deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/coding-worker/package.json packages/coding-worker/
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
