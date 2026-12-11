@@ -142,6 +142,7 @@ export function toAiConfigPublic(config: AiConfigStored | null | undefined): AiC
     githubToolsConfig: toGitHubToolsConfigPublic(migrated.githubToolsConfig),
     artworkToolsConfig: migrated.artworkToolsConfig,
     botMemoryConfig: migrated.botMemoryConfig,
+    affinityConfig: migrated.affinityConfig,
     messageConfig: migrated.messageConfig,
     modelRecovery: migrated.modelRecovery,
     executionConfig: migrated.executionConfig ?? DEFAULT_AI_EXECUTION_CONFIG,

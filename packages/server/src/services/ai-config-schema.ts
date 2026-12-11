@@ -319,6 +319,71 @@ export const aiConfigSchema = z
           .optional(),
       })
       .optional(),
+    affinityConfig: z
+      .object({
+        enabled: z.boolean(),
+        lightweightModel: z
+          .object({
+            providerId: z.string().trim().min(1).max(256).optional(),
+            modelId: z.string().trim().min(1).max(256).optional(),
+          })
+          .optional(),
+        limits: z.object({
+          maxPositivePerRun: z.number().int().min(0).max(30),
+          maxNegativePerRun: z.number().int().min(0).max(50),
+          maxPositivePerDay: z.number().int().min(0).max(50),
+        }),
+        decay: z.object({
+          enabled: z.boolean(),
+          graceDays: z.number().int().min(1).max(365),
+          weeklyStep: z.number().int().min(1).max(20),
+          floorScore: z.number().int().min(0).max(80),
+        }),
+        sulking: z.object({
+          enabled: z.boolean(),
+          minScoreToTrigger: z.number().int().min(-100).max(100),
+          defaultDurationHours: z.number().int().min(1).max(168),
+        }),
+        card: z.object({
+          enabled: z.boolean(),
+          cooldownMinutes: z.number().int().min(0).max(1440),
+        }),
+        tiers: z
+          .object({
+            guarded: z
+              .object({
+                label: z.string().trim().max(32).optional(),
+                guidance: z.string().trim().max(300).optional(),
+              })
+              .optional(),
+            stranger: z
+              .object({
+                label: z.string().trim().max(32).optional(),
+                guidance: z.string().trim().max(300).optional(),
+              })
+              .optional(),
+            familiar: z
+              .object({
+                label: z.string().trim().max(32).optional(),
+                guidance: z.string().trim().max(300).optional(),
+              })
+              .optional(),
+            close: z
+              .object({
+                label: z.string().trim().max(32).optional(),
+                guidance: z.string().trim().max(300).optional(),
+              })
+              .optional(),
+            bonded: z
+              .object({
+                label: z.string().trim().max(32).optional(),
+                guidance: z.string().trim().max(300).optional(),
+              })
+              .optional(),
+          })
+          .optional(),
+      })
+      .optional(),
     messageConfig: z
       .object({
         replyMode: z.enum(["stream", "segment"]).optional(),

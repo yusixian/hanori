@@ -385,6 +385,18 @@ export const TELEGRAM_COMMAND_CATALOG = [
     capability: "harness.release.manage",
     publicHelpVisibility: "hidden",
   },
+  {
+    command: "affinity",
+    description: {
+      "zh-CN": "查看 Bot 对你的当前关系印象卡",
+      en: "View the Bot's current relationship impression card for you",
+    },
+    category: "ai",
+    access: "public",
+    executionLane: "operation",
+    capability: "affinity.read",
+    publicHelpVisibility: "public",
+  },
 ] as const satisfies readonly TelegramCommandMetadata[];
 
 export type TelegramCommandName = (typeof TELEGRAM_COMMAND_CATALOG)[number]["command"];

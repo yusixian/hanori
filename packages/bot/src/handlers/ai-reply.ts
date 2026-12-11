@@ -258,6 +258,7 @@ export interface AiReplyConfig extends PromptSnapshotConfig {
   githubCodeCallbacks?: GitHubCodeCallbacks;
   artworkToolsConfig?: ArtworkToolsConfig;
   botMemoryConfig?: BotMemoryConfig;
+  affinityConfig?: import("@cos-tool-bot/shared").AffinityConfig;
   messageConfig?: MessageConfig;
   executionConfig?: AiExecutionConfig;
   modelRecovery?: import("@cos-tool-bot/shared").ModelRecoveryConfig;
@@ -265,6 +266,7 @@ export interface AiReplyConfig extends PromptSnapshotConfig {
   detachReplyExecution?: boolean;
   imageOcrConfig?: ImageOcrConfig;
   botMemory?: BotMemoryCallbacks;
+  affinity?: import("@cos-tool-bot/shared").AffinityCallbacks;
   onLog?: (entry: BotLogEntry) => void | Promise<void>;
   onTokenUsage?: (entry: TokenUsageRecord) => void | Promise<void>;
   onEngagementSample?: (sample: EngagementSample) => void | Promise<void>;
@@ -2675,6 +2677,30 @@ export function createAiReplyHandler(
             diagnosticToolNames.delete(diagnosticToolNames.keys().next().value!);
         }
 
+        // Touch affinity interaction timestamp and run pre-reply sulking soothe check if needed.
+        if (
+          personalizationEnabled &&
+          config.affinityConfig?.enabled &&
+          config.affinity &&
+          userId !== undefined
+        ) {
+          void config.affinity
+            .touchInteraction?.({ telegramId: userId, chatId, privacyMode })
+            .catch(() => {});
+          if (config.affinity.maybeSootheSulking && retrievalQuery) {
+            try {
+              await config.affinity.maybeSootheSulking({
+                telegramId: userId,
+                chatId,
+                privacyMode,
+                messageText: retrievalQuery,
+              });
+            } catch {
+              // Fail-open on soothe check.
+            }
+          }
+        }
+
         // Build context after OCR/file enrichment so automatic memory retrieval sees
         // the same textual request that is persisted and sent to the model.
         diagnostic({ stage: "context", outcome: "started" });
@@ -2712,6 +2738,8 @@ export function createAiReplyHandler(
           crossChatHistoryBeforeId: admissionHistoryWatermark,
           botMemoryConfig: config.botMemoryConfig,
           botMemory: personalizationEnabled ? config.botMemory : undefined,
+          affinityConfig: config.affinityConfig,
+          affinity: personalizationEnabled ? config.affinity : undefined,
           retrievalQuery,
           currentMood: personalizationEnabled ? moodState.get(chatId) : undefined,
           toolCapabilities: toolset.capabilities,

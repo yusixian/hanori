@@ -33,6 +33,7 @@ import { dataTransferRoutes } from "./routes/data-transfer.js";
 import { botFilesRoutes } from "./routes/bot-files.js";
 import { generationRoutes } from "./routes/generations.js";
 import { generationLibraryRoutes } from "./routes/generation-library.js";
+import { affinityRoutes } from "./routes/affinity.js";
 import { apiTestRoutes } from "./routes/api-test.js";
 import { mcpServerRoutes } from "./routes/mcp-servers.js";
 import { createMiniAppBotTokenResolver, miniAppRoutes } from "./routes/mini-app.js";
@@ -312,6 +313,8 @@ export function createApp(options: AppOptions) {
     .use("/api/bots/:botId/files-raw/generations/*", requireRoles(ownerOrAdmin))
     .use("/api/bots/:botId/memory/review", requireRoles(ownerOrAdmin))
     .use("/api/bots/:botId/memories/consolidation-preview", requireRoles(ownerOrAdmin))
+    .use("/api/bots/:botId/affinities", requireRoles(ownerOrAdmin))
+    .use("/api/bots/:botId/affinities/*", requireRoles(ownerOrAdmin))
     .route(
       "/api/bots",
       governanceRoutes(
@@ -348,6 +351,7 @@ export function createApp(options: AppOptions) {
       botRunRoutes(new BotRunService(db, encryptionKey, undefined, options.logger)),
     )
     .route("/api/bots", botDebugRoutes(botPool))
+    .route("/api/bots", affinityRoutes(db))
     .use("/api/github-app/*", requireAppAccess(auth, db))
     .use("/api/github-app/*", requireRoles(ownerOrAdmin))
     .route("/api/github-app", githubAppCallbackRoutes(db, githubAppService, botPool, baseURL))

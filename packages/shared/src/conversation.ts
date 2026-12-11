@@ -93,6 +93,7 @@ export interface ConversationCallbacks {
       id?: number;
       role: string;
       content: string;
+      userId?: number | null;
       userName: string | null;
       forwardOrigin?: ConversationForwardOrigin;
       relayOrigin?: ConversationRelayOrigin;

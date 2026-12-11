@@ -16,7 +16,8 @@ import {
 } from "@/lib/generation-library-client";
 import { cn } from "@/lib/utils";
 import type { CharacterBinding, CharacterRelation, LibraryCharacter } from "@cos-tool-bot/shared";
-import { Check, Loader2, Pencil, Plus, Search, Trash2, UserRound, X } from "lucide-react";
+import { Check, Heart, Loader2, Pencil, Plus, Search, Trash2, UserRound, X } from "lucide-react";
+import { ProfileAffinityPanel } from "./profile-affinity-panel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
@@ -127,6 +128,18 @@ function BotProfilesContent({ botId }: { botId: string | undefined }) {
   const [createForm, setCreateForm] = useState<CreateForm>(emptyCreateForm);
   const [showCreate, setShowCreate] = useState(false);
   const [bindingTelegramId, setBindingTelegramId] = useState<number | null>(null);
+  const [affinityTelegramId, setAffinityTelegramId] = useState<number | null>(null);
+  const [affinitySummaries, setAffinitySummaries] = useState<
+    Record<
+      string,
+      {
+        score: number;
+        tierLabel: string;
+        transientState: "normal" | "sulking";
+        isLocked: boolean;
+      }
+    >
+  >({});
   const [bindingsByTelegramId, setBindingsByTelegramId] = useState<
     Record<number, CharacterBinding[]>
   >({});
@@ -207,6 +220,25 @@ function BotProfilesContent({ botId }: { botId: string | undefined }) {
       controller.abort();
     };
   }, [botId, page, search, queryKey, refresh]);
+
+  useEffect(() => {
+    if (!botId || profiles.length === 0) return;
+    let cancelled = false;
+    const ids = profiles.map((p) => p.telegramId).join(",");
+    void client.api.bots[":botId"].affinities
+      .$get({ param: { botId }, query: { telegramIds: ids } })
+      .then(async (res) => {
+        if (!res.ok || cancelled) return;
+        const json = await res.json();
+        if (json.ok && !cancelled) {
+          setAffinitySummaries(json.data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [botId, profiles]);
 
   const refreshProfiles = () => {
     if (mutationError) {
@@ -967,6 +999,40 @@ function BotProfilesContent({ botId }: { botId: string | undefined }) {
                           ? t("profiles.closeBindings")
                           : t("profiles.manageBindings")}
                       </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="ml-2"
+                        onClick={() =>
+                          setAffinityTelegramId((prev) =>
+                            prev === p.telegramId ? null : p.telegramId,
+                          )
+                        }
+                        disabled={controlsDisabled}
+                        aria-expanded={affinityTelegramId === p.telegramId}
+                      >
+                        <Heart className="h-3.5 w-3.5 text-rose-500" />
+                        {affinitySummaries[String(p.telegramId)]
+                          ? t("affinity.buttonWithScore", {
+                              tier: affinitySummaries[String(p.telegramId)]!.tierLabel,
+                              score: affinitySummaries[String(p.telegramId)]!.score,
+                            })
+                          : t("affinity.manageButton")}
+                      </Button>
+                      {affinityTelegramId === p.telegramId && botId && (
+                        <ProfileAffinityPanel
+                          key={`affinity:${botId}:${p.telegramId}`}
+                          botId={botId}
+                          telegramId={p.telegramId}
+                          canManage={canManageBot}
+                          onSummaryChange={(summary) =>
+                            setAffinitySummaries((prev) => ({
+                              ...prev,
+                              [String(p.telegramId)]: summary,
+                            }))
+                          }
+                        />
+                      )}
                       {bindingTelegramId === p.telegramId && (
                         <BindingEditor
                           key={`${botId ?? ""}:${p.telegramId}`}

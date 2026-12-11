@@ -354,6 +354,7 @@ describe("createBot command registry", () => {
             "cancel",
             "retry",
             "release",
+            "affinity",
           ].includes(command),
       ).map(({ command }) => command),
     );

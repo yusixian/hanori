@@ -304,6 +304,32 @@ export function absorbAiConfigPatch(input: AbsorbAiConfigPatchInput): AiConfigSt
     };
   }
 
+  let affinityConfig = patch.affinityConfig ?? current?.affinityConfig;
+  const affinityModel = affinityConfig?.lightweightModel;
+  if (affinityConfig && affinityModel && (affinityModel.providerId || affinityModel.modelId)) {
+    const requestedId = affinityModel.providerId;
+    const providerId = requestedId && (providerIdMap.get(requestedId) ?? requestedId);
+    const provider = effectiveProviders.find((item) => item.id === providerId);
+    if (providerId && !provider)
+      throw new AiConfigPatchError("The affinity lightweight Provider does not exist");
+    if (
+      affinityModel.modelId &&
+      (!provider ||
+        (provider.defaultModel !== affinityModel.modelId &&
+          !provider.models?.some((model) => model.id === affinityModel.modelId)))
+    )
+      throw new AiConfigPatchError(
+        "The affinity lightweight model is not available for the selected Provider",
+      );
+    affinityConfig = {
+      ...affinityConfig,
+      lightweightModel: {
+        ...(providerId ? { providerId } : {}),
+        ...(affinityModel.modelId ? { modelId: affinityModel.modelId } : {}),
+      },
+    };
+  }
+
   const groupOverrides = Object.fromEntries(
     Object.entries(patch.groupOverrides).map(([chatId, incoming]) => {
       const { engagement: engagementPatch, modelRecovery: recoveryPatch, ...rest } = incoming;
@@ -376,6 +402,7 @@ export function absorbAiConfigPatch(input: AbsorbAiConfigPatchInput): AiConfigSt
     githubToolsConfig,
     artworkToolsConfig: patch.artworkToolsConfig,
     botMemoryConfig,
+    affinityConfig,
     messageConfig: patch.messageConfig,
     executionConfig: patch.executionConfig
       ? {

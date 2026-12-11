@@ -1,5 +1,9 @@
 import type { PromptSnapshot, PromptPreviewSnapshot } from "@cos-tool-bot/shared";
 import type {
+  AffinityAnchorKind,
+  AffinityAnchorOrigin,
+  AffinityEventOrigin,
+  AffinityTransientState,
   AiConfigStored,
   ScheduledTaskPlan,
   AgentExecutionConfig,
@@ -1910,4 +1914,114 @@ export const mapPlacesUsage = pgTable(
       .$onUpdate(() => new Date()),
   },
   (table) => [primaryKey({ columns: [table.botId, table.monthKey, table.tier] })],
+);
+
+export const userAffinities = pgTable(
+  "user_affinities",
+  {
+    id: serial("id").primaryKey(),
+    botId: uuid("bot_id")
+      .notNull()
+      .references(() => bots.id, { onDelete: "cascade" }),
+    telegramId: bigint("telegram_id", { mode: "number" }).notNull(),
+    scopeChatId: bigint("scope_chat_id", { mode: "number" }),
+    score: integer("score").notNull().default(0),
+    baseFloor: integer("base_floor"),
+    isLocked: boolean("is_locked").notNull().default(false),
+    decayExempt: boolean("decay_exempt").notNull().default(false),
+    transientState: text("transient_state")
+      .$type<AffinityTransientState>()
+      .notNull()
+      .default("normal"),
+    sulkingReason: text("sulking_reason"),
+    sulkingExpiresAt: timestamp("sulking_expires_at"),
+    lastInteractedAt: timestamp("last_interacted_at"),
+    lastDecayedAt: timestamp("last_decayed_at"),
+    lastCardGeneratedAt: timestamp("last_card_generated_at"),
+    cachedCardText: text("cached_card_text"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (t) => [
+    uniqueIndex("user_affinities_global_unique_idx")
+      .on(t.botId, t.telegramId)
+      .where(sql`${t.scopeChatId} IS NULL`),
+    uniqueIndex("user_affinities_scoped_unique_idx")
+      .on(t.botId, t.telegramId, t.scopeChatId)
+      .where(sql`${t.scopeChatId} IS NOT NULL`),
+    index("user_affinities_bot_user_idx").on(t.botId, t.telegramId),
+    check("user_affinities_score_check", sql`${t.score} >= -100 AND ${t.score} <= 100`),
+    check(
+      "user_affinities_transient_state_check",
+      sql`${t.transientState} in ('normal', 'sulking')`,
+    ),
+  ],
+);
+
+export const affinityAnchors = pgTable(
+  "affinity_anchors",
+  {
+    id: serial("id").primaryKey(),
+    affinityId: integer("affinity_id")
+      .notNull()
+      .references(() => userAffinities.id, { onDelete: "cascade" }),
+    botId: uuid("bot_id")
+      .notNull()
+      .references(() => bots.id, { onDelete: "cascade" }),
+    telegramId: bigint("telegram_id", { mode: "number" }).notNull(),
+    kind: text("kind").$type<AffinityAnchorKind>().notNull(),
+    content: text("content").notNull(),
+    isPinned: boolean("is_pinned").notNull().default(false),
+    origin: text("origin").$type<AffinityAnchorOrigin>().notNull(),
+    sourceChatId: bigint("source_chat_id", { mode: "number" }),
+    sourceMessageIds: json("source_message_ids").$type<number[]>().notNull().default([]),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (t) => [
+    index("affinity_anchors_affinity_idx").on(t.affinityId, t.kind, t.createdAt),
+    index("affinity_anchors_bot_user_idx").on(t.botId, t.telegramId),
+    check("affinity_anchors_kind_check", sql`${t.kind} in ('milestone', 'impression')`),
+    check("affinity_anchors_origin_check", sql`${t.origin} in ('consolidator', 'manual')`),
+  ],
+);
+
+export const affinityEvents = pgTable(
+  "affinity_events",
+  {
+    id: serial("id").primaryKey(),
+    affinityId: integer("affinity_id")
+      .notNull()
+      .references(() => userAffinities.id, { onDelete: "cascade" }),
+    botId: uuid("bot_id")
+      .notNull()
+      .references(() => bots.id, { onDelete: "cascade" }),
+    telegramId: bigint("telegram_id", { mode: "number" }).notNull(),
+    scopeChatId: bigint("scope_chat_id", { mode: "number" }),
+    origin: text("origin").$type<AffinityEventOrigin>().notNull(),
+    delta: integer("delta").notNull(),
+    requestedDelta: integer("requested_delta"),
+    scoreBefore: integer("score_before").notNull(),
+    scoreAfter: integer("score_after").notNull(),
+    stateTransition: text("state_transition"),
+    reason: text("reason").notNull(),
+    sourceChatId: bigint("source_chat_id", { mode: "number" }),
+    sourceMessageIds: json("source_message_ids").$type<number[]>().notNull().default([]),
+    operatorNote: text("operator_note"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("affinity_events_affinity_created_idx").on(t.affinityId, t.createdAt),
+    index("affinity_events_bot_user_created_idx").on(t.botId, t.telegramId, t.createdAt),
+    check(
+      "affinity_events_origin_check",
+      sql`${t.origin} in ('consolidator', 'manual', 'decay', 'soothe', 'system')`,
+    ),
+  ],
 );

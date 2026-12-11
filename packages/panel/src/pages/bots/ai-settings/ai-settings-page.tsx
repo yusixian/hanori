@@ -12,6 +12,7 @@ import type {
   AiConfigPublic,
   AiGroupOverride,
   AiTriggerConfig,
+  AffinityConfig,
   ArtworkToolsConfig,
   BotMemoryConfig,
   ConversationConfig,
@@ -27,6 +28,7 @@ import type {
   GitHubToolsConfigPublic,
 } from "@cos-tool-bot/shared";
 import {
+  DEFAULT_AFFINITY_CONFIG,
   DEFAULT_ARTWORK_TOOLS_CONFIG,
   DEFAULT_BOT_MEMORY_CONFIG,
   DEFAULT_CONVERSATION_CONFIG,
@@ -70,6 +72,7 @@ import { OverviewSection } from "./sections/overview-section";
 import { AgentToolsSection } from "./sections/agent-tools-section";
 import { GitHubToolsSection } from "./sections/github-tools-section";
 import { ArtworkToolsSection } from "./sections/artwork-tools-section";
+import { AffinitySection } from "./sections/affinity-section";
 import { BotMemorySection } from "./sections/bot-memory-section";
 import type { EmbeddingFormConfig } from "./sections/embedding-section";
 import { EmbeddingSection } from "./sections/embedding-section";
@@ -944,6 +947,14 @@ export function BotAiSettingsPage() {
     }));
   };
 
+  const affinityCfg = config.affinityConfig ?? DEFAULT_AFFINITY_CONFIG;
+  const updateAffinity = (updates: Partial<AffinityConfig>) => {
+    setConfig((prev) => ({
+      ...prev,
+      affinityConfig: { ...affinityCfg, ...prev.affinityConfig, ...updates },
+    }));
+  };
+
   const embCfg: EmbeddingFormConfig = {
     enabled: config.embeddingConfig?.enabled ?? DEFAULT_EMBEDDING_CONFIG.enabled,
     hasApiKey: config.embeddingConfig?.hasApiKey ?? false,
@@ -1473,6 +1484,18 @@ export function BotAiSettingsPage() {
                     providers={config.providers}
                     config={botMemCfg}
                     onUpdate={updateBotMemory}
+                  />
+                </SettingsDisclosureRow>
+                <SettingsDisclosureRow
+                  {...disclosureProps("affinity")}
+                  title={t("disclosures.affinity.title")}
+                  description={t("disclosures.affinity.description")}
+                  summary={affinityCfg.enabled ? t("common.enabled") : t("common.disabled")}
+                >
+                  <AffinitySection
+                    providers={config.providers}
+                    config={affinityCfg}
+                    onUpdate={updateAffinity}
                   />
                 </SettingsDisclosureRow>
                 <SettingsDisclosureRow

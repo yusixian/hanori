@@ -8,6 +8,7 @@ import {
   generationCharacters,
   peopleProfiles,
   settings,
+  userAffinities,
   userPrivacySettings,
 } from "@cos-tool-bot/database";
 import {
@@ -286,6 +287,11 @@ export class UserPrivacyService {
         .delete(botMemories)
         .where(and(eq(botMemories.botId, botId), eq(botMemories.telegramId, userId)))
         .returning({ id: botMemories.id });
+
+      // Cascades affinity_anchors (including admin-pinned anchors) and affinity_events.
+      await tx
+        .delete(userAffinities)
+        .where(and(eq(userAffinities.botId, botId), eq(userAffinities.telegramId, userId)));
 
       const privacyUserIds = JSON.stringify([userId]);
       await tx

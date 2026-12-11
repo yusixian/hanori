@@ -87,6 +87,7 @@ export function buildAiConfigSaveBody(input: AiConfigSaveInput): AiConfigSaveBod
     conversationConfig: config.conversationConfig,
     memoryConfig: config.memoryConfig,
     botMemoryConfig: config.botMemoryConfig,
+    affinityConfig: config.affinityConfig,
     webToolsConfig: toWebToolsConfigUpdate(config.webToolsConfig, {
       search: webSearchApiKey,
       imageGeneration: webImageApiKey,

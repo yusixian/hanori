@@ -1,3 +1,4 @@
+import type { AffinityConfig } from "./affinity.js";
 import type { AgentExecutionConfig } from "./scheduled-tasks.js";
 import type { AiExecutionConfig, TimeoutConfig } from "./ai-execution.js";
 import type { AiProviderEntry, AiProviderEntryPublic, ModelEntry } from "./ai-providers.js";
@@ -105,6 +106,7 @@ export interface AiConfigStored {
   githubToolsConfig?: GitHubToolsConfigStored;
   artworkToolsConfig?: ArtworkToolsConfig;
   botMemoryConfig?: BotMemoryConfig;
+  affinityConfig?: AffinityConfig;
   messageConfig?: MessageConfig;
   executionConfig?: AiExecutionConfig;
   /** @deprecated migrated into providers[0].models */
@@ -156,6 +158,7 @@ export interface AiConfigPublic {
   githubToolsConfig?: GitHubToolsConfigPublic;
   artworkToolsConfig?: ArtworkToolsConfig;
   botMemoryConfig?: BotMemoryConfig;
+  affinityConfig?: AffinityConfig;
   messageConfig?: MessageConfig;
   executionConfig: AiExecutionConfig;
   /** @deprecated reflects providers[activeProviderId].models */

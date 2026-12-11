@@ -62,6 +62,12 @@ export const AI_SETTING_DEFINITIONS = [
     descriptionKey: "disclosures.botMemory.description",
   },
   {
+    id: "affinity",
+    section: "memory",
+    titleKey: "disclosures.affinity.title",
+    descriptionKey: "disclosures.affinity.description",
+  },
+  {
     id: "embeddings",
     section: "memory",
     titleKey: "disclosures.embeddings.title",

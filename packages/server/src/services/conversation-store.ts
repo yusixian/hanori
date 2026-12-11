@@ -94,6 +94,7 @@ export interface CompactionCandidate {
     id: number;
     role: string;
     content: string;
+    userId?: number | null;
     userName: string | null;
     forwardOrigin?: ConversationForwardOrigin;
     relayOrigin?: ConversationRelayOrigin;
@@ -269,6 +270,7 @@ export function selectHistoryWithinTokenBudget(
     id: number;
     role: string;
     content: string;
+    userId?: number | null;
     userName: string | null;
     createdAt: Date;
     historyOrderId?: number;
@@ -701,6 +703,7 @@ export class ConversationStore {
             id: conversationMessages.id,
             role: conversationMessages.role,
             content: conversationMessages.content,
+            userId: conversationMessages.userId,
             userName: conversationMessages.userName,
             createdAt: conversationMessages.createdAt,
             historyOrderId,
@@ -756,6 +759,7 @@ export class ConversationStore {
           id: message.id,
           role: message.role,
           content: message.content,
+          userId: message.userId,
           userName: message.userName,
           createdAt: message.createdAt.toISOString(),
           ...(message.forwardOrigin ? { forwardOrigin: message.forwardOrigin } : {}),
@@ -772,6 +776,7 @@ export class ConversationStore {
         id: conversationMessages.id,
         role: conversationMessages.role,
         content: conversationMessages.content,
+        userId: conversationMessages.userId,
         userName: conversationMessages.userName,
         createdAt: conversationMessages.createdAt,
         historyOrderId,
@@ -803,6 +808,7 @@ export class ConversationStore {
         id: message.id,
         role: message.role,
         content: message.content,
+        userId: message.userId,
         userName: message.userName,
         createdAt: message.createdAt.toISOString(),
         ...projectForwardOrigin(meta),

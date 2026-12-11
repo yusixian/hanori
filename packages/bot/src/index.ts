@@ -39,6 +39,7 @@ import { createHelpCommand } from "./commands/help.js";
 import { createMd2tgCommand } from "./commands/md2tg.js";
 import { createModelCommand } from "./commands/model.js";
 import { createProviderCommand } from "./commands/provider.js";
+import { createAffinityCommand } from "./commands/affinity.js";
 import { createPrivacyCommand } from "./commands/privacy.js";
 import { createImageGenCommand } from "./commands/imagegen.js";
 import { type McpCommandConfig, createMcpCommand } from "./commands/mcp.js";
@@ -689,6 +690,16 @@ export function createBot(config: BotConfig) {
     createClearReceivedCommand(config.aiReply?.dataFiles?.dataDir),
   );
 
+  if (config.aiReply?.affinityConfig?.enabled && config.aiReply.affinity) {
+    commandRegistry.register(
+      "affinity",
+      createAffinityCommand({
+        affinity: config.aiReply.affinity,
+        privacy: config.privacy,
+      }),
+    );
+  }
+
   // Register /timers command (admin only)
   if (config.timerCallbacks?.onGetTimers && config.timerCallbacks?.onCancelTimer) {
     commandRegistry.register(
@@ -1057,3 +1068,4 @@ export {
 } from "./services/scheduled-task-executor.js";
 
 export { capturePromptConfig, snapshotDataFiles } from "./services/prompt-snapshot.js";
+export { formatAffinitySection } from "./services/context-assembler.js";

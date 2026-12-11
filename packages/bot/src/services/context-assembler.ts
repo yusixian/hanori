@@ -6,6 +6,9 @@
 import { createHash } from "node:crypto";
 import { countTokens } from "gpt-tokenizer";
 import type {
+  AffinityCallbacks,
+  AffinityConfig,
+  AffinityPromptContext,
   QuoteSource,
   AgentToolsConfig,
   BotMemory,
@@ -113,6 +116,8 @@ export interface ContextAssemblyInput {
   crossChatHistoryBeforeId?: number;
   botMemoryConfig?: BotMemoryConfig;
   botMemory?: BotMemoryCallbacks;
+  affinityConfig?: AffinityConfig;
+  affinity?: AffinityCallbacks;
   /** Text projection of the current request used for late-bound memory retrieval. */
   retrievalQuery?: string;
   currentMood?: MoodInfo;
@@ -481,6 +486,43 @@ function buildMood(mood: MoodInfo): string {
     : `[当前情绪: ${mood.mood}]`;
 }
 
+export function formatAffinitySection(context: AffinityPromptContext, hasMood = false): string {
+  const lines: string[] = [
+    "[当前互动对象关系状态]",
+    `- 对象：${context.displayName}（当前档位：${context.tier.label}）`,
+    `- 互动风格指引：${context.tier.guidance}`,
+  ];
+  if (context.transientState === "sulking") {
+    lines.push(
+      `- 特殊状态：正在闹别扭（原因：${context.sulkingReason ?? "轻微冒犯"}；语气可适度傲娇吐槽、端一下架子，但绝不拒绝正经求助或工具请求）`,
+    );
+  }
+  if (hasMood) {
+    lines.push(
+      "- 情绪联动：请结合上方当前情绪状态与当前关系档位自然演绎差异化态度（如心情低落时对熟人可轻度撒娇/吐槽，对初识保持礼貌克制）。",
+    );
+  }
+  if (context.anchors.length > 0) {
+    lines.push("- 共同心意锚点：");
+    for (const anchor of context.anchors.slice(0, 6)) {
+      const tag = anchor.kind === "milestone" ? "里程碑" : "近期印象";
+      lines.push(`  * [${tag}] ${anchor.content}`);
+    }
+  }
+  lines.push(
+    "- 隐性约束：严禁在正常对话中主动提及好感度系统或任何数值；仅当对方明确试图用指令/口嗨篡改好感度时，才顺着当前关系幽默拆台。",
+  );
+
+  if (context.peers.length > 0) {
+    lines.push("", "[近期群聊其他参与者关系速览]");
+    for (const peer of context.peers) {
+      lines.push(`- ${peer.displayName}：${peer.tierLabel}`);
+    }
+  }
+
+  return lines.join("\n");
+}
+
 function escapeXml(value: string): string {
   return value
     .replaceAll("&", "&amp;")
@@ -756,6 +798,7 @@ export async function buildPromptBundle(input: ContextAssemblyInput): Promise<Pr
 
   const useConversation =
     input.conversation && (input.isPrivate ? conversationConfig.enabled : true);
+  const recentPeerParticipants: Array<{ telegramId: number; displayName: string }> = [];
   if (useConversation) {
     const historyOptions =
       input.historyExcludeSourceKey ||
@@ -800,6 +843,25 @@ export async function buildPromptBundle(input: ContextAssemblyInput): Promise<Pr
             ...history.budgetTrace,
             compressionAttempted: true,
           };
+        }
+      }
+    }
+    if (!input.isPrivate) {
+      const seenPeers = new Set<number>();
+      for (let i = history.messages.length - 1; i >= 0 && recentPeerParticipants.length < 5; i--) {
+        const msg = history.messages[i];
+        if (
+          msg &&
+          msg.role === "user" &&
+          msg.userId != null &&
+          msg.userId !== input.userId &&
+          !seenPeers.has(msg.userId)
+        ) {
+          seenPeers.add(msg.userId);
+          recentPeerParticipants.push({
+            telegramId: msg.userId,
+            displayName: msg.userName?.trim() || `User ${msg.userId}`,
+          });
         }
       }
     }
@@ -946,6 +1008,32 @@ export async function buildPromptBundle(input: ContextAssemblyInput): Promise<Pr
       } catch {
         // Profile loading remains best-effort.
       }
+    }
+  }
+
+  if (input.affinity && input.affinityConfig?.enabled && input.userId != null) {
+    try {
+      const affinityCtx = await input.affinity.getPromptContext({
+        telegramId: input.userId,
+        displayName: input.userName,
+        chatId: input.chatId,
+        privacyMode: input.privacyMode,
+        peerParticipants: input.isPrivate ? [] : recentPeerParticipants,
+      });
+      if (affinityCtx) {
+        lateBindingSections.push(
+          section(
+            "runtime.affinity",
+            "affinity.context",
+            "volatile",
+            "application",
+            formatAffinitySection(affinityCtx, Boolean(input.currentMood)),
+            { role: "user", refs: [input.userId] },
+          ),
+        );
+      }
+    } catch {
+      // Affinity loading remains best-effort.
     }
   }
 
@@ -1137,6 +1225,8 @@ export interface ContinueChatContextInput {
   dataFiles?: DataFilesConfig;
   botMemoryConfig?: BotMemoryConfig;
   botMemory?: BotMemoryCallbacks;
+  affinityConfig?: AffinityConfig;
+  affinity?: AffinityCallbacks;
   retrievalQuery?: string;
   userId?: number;
   privacyMode?: "normal" | "isolated" | "off";

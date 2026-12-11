@@ -7,11 +7,17 @@ import type {
 } from "@cos-tool-bot/bot";
 import { resolveBotSkills } from "@cos-tool-bot/bot";
 import { bots } from "@cos-tool-bot/database";
-import type { AiConfigStored, ConversationCallbacks, EngagementSample } from "@cos-tool-bot/shared";
+import type {
+  AffinityCallbacks,
+  AiConfigStored,
+  ConversationCallbacks,
+  EngagementSample,
+} from "@cos-tool-bot/shared";
 import {
   DEFAULT_CONVERSATION_CONFIG,
   DEFAULT_MEMORY_CONFIG,
   DEFAULT_TIMEOUT_CONFIG,
+  resolveAffinityConfig,
 } from "@cos-tool-bot/shared";
 import { eq } from "drizzle-orm";
 import { createDataFilesLoader } from "../../utils/data-files-loader.js";
@@ -26,6 +32,8 @@ import type {
   ChatAiSelectionRuntimeSnapshot,
 } from "../chat-ai-selection-runtime-registry.js";
 import type { DbLogger } from "../db-logger.js";
+import { AffinityAiService } from "../affinity-ai-service.js";
+import { AffinityStore } from "../affinity-store.js";
 import { createBotEmbeddingService, type EmbeddingService } from "../embedding-service.js";
 import { createConversationRuntime, resolveCompressionProvider } from "./conversation.js";
 import { createMapToolsPort } from "../map-places.js";
@@ -119,6 +127,47 @@ export async function assembleAiReply(
     ? createBotMemoryCallbacks(botId, botMemoryCfg, embeddingService, auxiliaryTimeoutMs, services)
     : undefined;
 
+  const affinityCfg = aiConfig.affinityConfig
+    ? resolveAffinityConfig(aiConfig.affinityConfig)
+    : undefined;
+  let affinity: AffinityCallbacks | undefined;
+  if (affinityCfg?.enabled) {
+    const affinityStore = new AffinityStore(services.db);
+    const affinityAi = new AffinityAiService(affinityStore, services.logger);
+    affinity = {
+      getPromptContext: (params) =>
+        affinityStore.getPromptContext({
+          botId,
+          telegramId: params.telegramId,
+          displayName: params.displayName,
+          chatId: params.chatId,
+          privacyMode: params.privacyMode,
+          config: affinityCfg,
+          peerParticipants: params.peerParticipants,
+        }),
+      touchInteraction: (params) =>
+        affinityStore.touchInteraction(botId, params.telegramId, params.chatId, params.privacyMode),
+      maybeSootheSulking: (params) =>
+        affinityAi.maybeSootheSulking({
+          botId,
+          aiRuntime,
+          telegramId: params.telegramId,
+          chatId: params.chatId,
+          privacyMode: params.privacyMode,
+          messageText: params.messageText,
+        }),
+      getAffinityCard: (params) =>
+        affinityAi.generateAffinityCard({
+          botId,
+          aiRuntime,
+          telegramId: params.telegramId,
+          displayName: params.displayName,
+          chatId: params.chatId,
+          privacyMode: params.privacyMode,
+        }),
+    };
+  }
+
   const durableSelection = services.chatAiSelectionService
     ? await services.chatAiSelectionService.loadRuntimeSnapshot(botId)
     : undefined;
@@ -194,6 +243,8 @@ export async function assembleAiReply(
     artworkToolsConfig: aiConfig.artworkToolsConfig,
     botMemoryConfig: botMemoryCfg,
     botMemory,
+    affinityConfig: affinityCfg,
+    affinity,
     messageConfig: aiConfig.messageConfig,
     modelRecovery: aiConfig.modelRecovery,
     executionConfig: aiConfig.executionConfig,
