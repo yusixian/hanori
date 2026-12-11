@@ -366,6 +366,7 @@ export interface AffinityPromptContext {
 
 export interface AffinityCardResult {
   status: "ok" | "disabled" | "privacy_off";
+  score?: number;
   tier?: AffinityTierDefinition;
   transientState?: AffinityTransientState;
   sulkingReason?: string | null;

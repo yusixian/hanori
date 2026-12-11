@@ -1,4 +1,4 @@
-import type { AffinityCallbacks, UserPrivacyCallbacks } from "@cos-tool-bot/shared";
+import type { AffinityCallbacks, BotLogEntry, UserPrivacyCallbacks } from "@cos-tool-bot/shared";
 import type { CommandMiddleware } from "grammy";
 import type { WrapperContext } from "../context.js";
 import { renderAffinityWidgetHtml, sendTelegramWidget } from "../utils/telegram-widget.js";
@@ -7,6 +7,7 @@ export interface AffinityCommandDeps {
   affinity: AffinityCallbacks;
   privacy?: Pick<UserPrivacyCallbacks, "getMode">;
   experimentalHtmlWidgets?: boolean;
+  onLog?: (entry: BotLogEntry) => void | Promise<void>;
 }
 
 export function createAffinityCommand(
@@ -48,6 +49,7 @@ export function createAffinityCommand(
       try {
         const html = renderAffinityWidgetHtml({
           displayName,
+          score: result.score,
           tierKey: result.tier.key,
           tierLabel: result.tier.label,
           transientState: result.transientState ?? "normal",
@@ -61,8 +63,13 @@ export function createAffinityCommand(
           height: 0,
         });
         return;
-      } catch {
-        // Gracefully fall back to plain text card when client/API rejects sendWidget.
+      } catch (error) {
+        // Log diagnostic error so admin can inspect Telegram sendWidget support, then fall back cleanly.
+        void deps.onLog?.({
+          level: "warn",
+          message: "Experimental /affinity sendWidget failed; falling back to text card",
+          meta: { chatId, userId, error: String(error) },
+        });
       }
     }
 

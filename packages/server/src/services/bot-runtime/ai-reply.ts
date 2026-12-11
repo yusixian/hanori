@@ -133,7 +133,12 @@ export async function assembleAiReply(
   let affinity: AffinityCallbacks | undefined;
   if (affinityCfg?.enabled) {
     const affinityStore = new AffinityStore(services.db);
-    const affinityAi = new AffinityAiService(affinityStore, services.logger);
+    const affinityAi = new AffinityAiService(
+      affinityStore,
+      services.logger,
+      undefined,
+      services.db,
+    );
     affinity = {
       getPromptContext: (params) =>
         affinityStore.getPromptContext({

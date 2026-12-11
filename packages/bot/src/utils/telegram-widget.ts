@@ -118,6 +118,7 @@ const TIER_ACCENT: Record<AffinityTierKey, { color: string; emoji: string }> = {
 
 export function renderAffinityWidgetHtml(params: {
   displayName: string;
+  score?: number;
   tierKey: AffinityTierKey;
   tierLabel: string;
   transientState: AffinityTransientState;
@@ -131,9 +132,16 @@ export function renderAffinityWidgetHtml(params: {
       ? `<span class="pill sulk">💢 闹别扭中</span>`
       : `<span class="pill">${accent.emoji} ${escapeHtml(params.tierLabel)}</span>`;
 
+  const scorePct =
+    params.score !== undefined ? Math.max(0, Math.min(100, Math.round(params.score))) : null;
+  const meterHtml =
+    scorePct !== null
+      ? `<div class="meter"><div class="mrow"><span>好感度</span><b>${params.score} / 100</b></div><div class="bar"><i style="width:${scorePct}%"></i></div></div>`
+      : "";
+
   const anchorsHtml =
     params.anchors.length > 0
-      ? `<details class="anc"><summary>共同心意锚点 (${params.anchors.length})</summary><ul>${params.anchors
+      ? `<details class="anc" open><summary>共同心意锚点 (${params.anchors.length})</summary><ul>${params.anchors
           .slice(0, 3)
           .map(
             (a) =>
@@ -158,10 +166,14 @@ body{padding:10px;background:transparent}
 .name{font-size:14px;font-weight:700}
 .pill{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--a) 18%,transparent);color:var(--a)}
 .pill.sulk{background:color-mix(in srgb,#f43f5e 18%,transparent);color:#f43f5e}
+.meter{margin-bottom:10px}
+.mrow{display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;opacity:.88}
+.bar{height:7px;border-radius:999px;background:color-mix(in srgb,CanvasText 12%,transparent);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,color-mix(in srgb,var(--a) 70%,white),var(--a))}
 .msg{font-size:13px;line-height:1.55;opacity:.92;margin-bottom:8px}
 .note{font-size:12px;padding:6px 8px;border-radius:8px;background:color-mix(in srgb,#f43f5e 10%,transparent);margin-bottom:8px}
 .anc{font-size:12px;margin-top:6px;border-top:1px dashed color-mix(in srgb,CanvasText 16%,transparent);padding-top:6px}
 .anc summary{cursor:pointer;opacity:.8;font-weight:600}
 .anc ul{margin:6px 0 0 14px;display:grid;gap:4px;opacity:.9}
-</style></head><body><div class="card"><div class="top"><span class="name">${escapeHtml(params.displayName)}</span>${statusPill}</div><div class="msg">${bodyHtml}</div>${sulkNote}${anchorsHtml}</div></body></html>`;
+</style></head><body><div class="card"><div class="top"><span class="name">${escapeHtml(params.displayName)}</span>${statusPill}</div>${meterHtml}<div class="msg">${bodyHtml}</div>${sulkNote}${anchorsHtml}</div></body></html>`;
 }

@@ -1,20 +1,38 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createModelFetch } from "@cos-tool-bot/bot";
+import type { Database } from "@cos-tool-bot/database";
+import { peopleProfiles } from "@cos-tool-bot/database";
 import type {
   AffinityCardResult,
   AffinitySootheResult,
+  AffinityTierKey,
   AiConfigStored,
   UserPrivacyMode,
 } from "@cos-tool-bot/shared";
 import { resolveAffinityConfig } from "@cos-tool-bot/shared";
 import { generateText } from "ai";
+import { and, eq } from "drizzle-orm";
 import type { Logger } from "pino";
 import type { AiConfigRuntime } from "./ai-config-runtime.js";
 import type { AffinityStore } from "./affinity-store.js";
 
 const SOOTHE_TIMEOUT_MS = 1_800;
-const CARD_TIMEOUT_MS = 8_000;
+const CARD_TIMEOUT_MS = 20_000;
+
+const TIER_EMOJI: Record<AffinityTierKey, string> = {
+  guarded: "🧊",
+  stranger: "🌱",
+  familiar: "✨",
+  close: "🌙",
+  bonded: "💗",
+};
+
+function renderScoreBar(score: number): string {
+  const clamped = Math.max(0, Math.min(100, score));
+  const filled = Math.round(clamped / 10);
+  return `${"█".repeat(filled)}${"░".repeat(10 - filled)}`;
+}
 
 export function resolveAffinityLightweightModel(
   config: AiConfigStored,
@@ -64,21 +82,45 @@ function createLanguageModel(
   return openai.chatModel(modelId);
 }
 
-function buildFallbackCard(params: {
+function formatCardHeader(params: {
+  tierKey: AffinityTierKey;
   tierLabel: string;
+  score: number;
+  transientState: "normal" | "sulking";
+}): string {
+  const emoji = TIER_EMOJI[params.tierKey] ?? "✨";
+  const statusSuffix = params.transientState === "sulking" ? " · 💢 闹别扭中" : "";
+  const bar = renderScoreBar(params.score);
+  return `${emoji} 好感度：${params.score} / 100（${params.tierLabel}${statusSuffix}）\n${bar}`;
+}
+
+function buildFallbackCard(params: {
+  tierKey: AffinityTierKey;
+  tierLabel: string;
+  tierGuidance: string;
+  score: number;
   transientState: "normal" | "sulking";
   sulkingReason: string | null;
   anchors: Array<{ kind: "milestone" | "impression"; content: string }>;
+  profileSummary?: string;
 }): string {
-  const statusTag =
-    params.transientState === "sulking" ? `${params.tierLabel} · 闹别扭中` : params.tierLabel;
-  const lines = [`关系阶段：${statusTag}`];
+  const lines = [
+    formatCardHeader({
+      tierKey: params.tierKey,
+      tierLabel: params.tierLabel,
+      score: params.score,
+      transientState: params.transientState,
+    }),
+    `印象评价：${params.tierGuidance}`,
+  ];
   if (params.transientState === "sulking" && params.sulkingReason) {
     lines.push(`小脾气备注：还在因为「${params.sulkingReason}」有点小别扭，哄一哄大概就好了。`);
   }
-  const highlight = params.anchors[0];
-  if (highlight) {
-    lines.push(`印象深刻：${highlight.content}`);
+  if (params.profileSummary) {
+    lines.push(`我对你的印象：${params.profileSummary}`);
+  }
+  if (params.anchors.length > 0) {
+    lines.push(`共同记忆点：${params.anchors.map((a) => a.content).join("；")}`);
   }
   return lines.join("\n");
 }
@@ -88,6 +130,7 @@ export class AffinityAiService {
     private readonly store: AffinityStore,
     private readonly logger?: Logger,
     private readonly now: () => Date = () => new Date(),
+    private readonly db?: Database,
   ) {}
 
   async maybeSootheSulking(params: {
@@ -180,18 +223,21 @@ export class AffinityAiService {
       config,
       scopeChatId,
     );
-    const anchors = record.anchors.slice(0, 2).map((a) => ({ kind: a.kind, content: a.content }));
+    const anchors = record.anchors.slice(0, 3).map((a) => ({ kind: a.kind, content: a.content }));
 
     const now = this.now();
     const cooldownMs = config.card.cooldownMinutes * 60 * 1000;
+    // Ignore legacy plain cached cards that predate the numeric score + progress bar format.
     if (
       record.cachedCardText &&
+      record.cachedCardText.includes("好感度：") &&
       record.lastCardGeneratedAt &&
       cooldownMs > 0 &&
       now.getTime() - new Date(record.lastCardGeneratedAt).getTime() < cooldownMs
     ) {
       return {
         status: "ok",
+        score: record.score,
         tier: record.tier,
         transientState: record.transientState,
         sulkingReason: record.sulkingReason,
@@ -201,17 +247,61 @@ export class AffinityAiService {
       };
     }
 
-    const fallbackText = buildFallbackCard({
+    let profileSummary = "";
+    if (this.db) {
+      try {
+        const [profile] = await this.db
+          .select({
+            relationship: peopleProfiles.relationship,
+            traits: peopleProfiles.traits,
+            interests: peopleProfiles.interests,
+            notes: peopleProfiles.notes,
+          })
+          .from(peopleProfiles)
+          .where(
+            and(
+              eq(peopleProfiles.botId, params.botId),
+              eq(peopleProfiles.telegramId, params.telegramId),
+            ),
+          )
+          .limit(1);
+        if (profile) {
+          profileSummary = [
+            profile.relationship && `身份关系：${profile.relationship}`,
+            profile.traits?.length && `特征：${profile.traits.slice(0, 5).join("、")}`,
+            profile.interests?.length && `兴趣：${profile.interests.slice(0, 5).join("、")}`,
+            profile.notes && `备注：${profile.notes.slice(0, 120)}`,
+          ]
+            .filter(Boolean)
+            .join("；");
+        }
+      } catch {
+        // Profile enrichment is best-effort.
+      }
+    }
+
+    const header = formatCardHeader({
+      tierKey: record.tier.key,
       tierLabel: record.tier.label,
+      score: record.score,
+      transientState: record.transientState,
+    });
+    const fallbackText = buildFallbackCard({
+      tierKey: record.tier.key,
+      tierLabel: record.tier.label,
+      tierGuidance: record.tier.guidance,
+      score: record.score,
       transientState: record.transientState,
       sulkingReason: record.sulkingReason,
       anchors,
+      profileSummary: profileSummary || undefined,
     });
 
     const resolved = resolveAffinityLightweightModel(aiConfig, params.aiRuntime);
     if (!resolved) {
       return {
         status: "ok",
+        score: record.score,
         tier: record.tier,
         transientState: record.transientState,
         sulkingReason: record.sulkingReason,
@@ -223,7 +313,7 @@ export class AffinityAiService {
 
     try {
       const model = createLanguageModel(resolved.provider, resolved.modelId);
-      const personaSnippet = (aiConfig.systemPrompt || "").slice(0, 500);
+      const personaSnippet = (aiConfig.systemPrompt || "").slice(0, 600);
       const anchorLines = anchors.length
         ? anchors
             .map((a) => `- [${a.kind === "milestone" ? "里程碑" : "近期印象"}] ${a.content}`)
@@ -232,32 +322,41 @@ export class AffinityAiService {
 
       const { text } = await generateText({
         model,
-        maxOutputTokens: 256,
+        maxOutputTokens: 2048,
         abortSignal: AbortSignal.timeout(CARD_TIMEOUT_MS),
         prompt: [
-          "请以当前 Bot 的第一人称人设口吻，为正在查询关系的群友写一张简短、有趣、有活人感的「关系印象卡」。",
-          "严格规则：",
-          "1. 绝不出现任何具体分数或数字百分比。",
-          "2. 2~4 行以内，不超过 120 字，自然口语化。",
-          "3. 第一行标明当前关系阶段称号；接着给出你的私下小评价；若有心意锚点可自然带一句。",
+          "请以当前 Bot 的第一人称人设口吻，为正在查看好感度卡片的群友写一段生动、有活人感、有专属细节的「私下印象评价」。",
+          "要求：",
+          "1. 直接输出评价正文（不要重复输出进度条或标题），2~4 句话，60~160 字，自然口语化、贴合人设。",
+          "2. 结合我对 TA 的档案印象、特征、爱好和心意锚点来夸/吐槽/撒娇，不要说空洞套话。",
+          "3. 如果正在闹别扭，可以傲娇吐槽一下原因但仍流露真实在意。",
           personaSnippet ? `Bot 人设参考：${personaSnippet}` : "",
           `对方称呼：${params.displayName}`,
-          `当前关系阶段：${record.tier.label}${record.transientState === "sulking" ? `（正在闹别扭：${record.sulkingReason ?? "有点小脾气"}）` : ""}`,
+          `当前好感度：${record.score}/100（${record.tier.label}${record.transientState === "sulking" ? `，正在闹别扭：${record.sulkingReason ?? "有点小脾气"}` : ""}）`,
           `关系风格指引：${record.tier.guidance}`,
+          profileSummary ? `档案印象：${profileSummary}` : "",
           `心意锚点：\n${anchorLines}`,
         ]
           .filter(Boolean)
           .join("\n"),
       });
 
-      const cleaned = text.trim() || fallbackText;
-      await this.store.saveCachedCard(record.id, cleaned);
+      const body = text.trim();
+      const extraLines: string[] = [];
+      if (anchors.length > 0) {
+        extraLines.push(
+          `\n✨ 共同心意锚点：\n${anchors.map((a) => `· [${a.kind === "milestone" ? "里程碑" : "印象"}] ${a.content}`).join("\n")}`,
+        );
+      }
+      const assembled = body ? `${header}\n\n${body}${extraLines.join("")}` : fallbackText;
+      await this.store.saveCachedCard(record.id, assembled);
       return {
         status: "ok",
+        score: record.score,
         tier: record.tier,
         transientState: record.transientState,
         sulkingReason: record.sulkingReason,
-        cardText: cleaned,
+        cardText: assembled,
         cached: false,
         anchors,
       };
@@ -265,6 +364,7 @@ export class AffinityAiService {
       this.logger?.warn({ error, botId: params.botId }, "Affinity card generation fell back");
       return {
         status: "ok",
+        score: record.score,
         tier: record.tier,
         transientState: record.transientState,
         sulkingReason: record.sulkingReason,

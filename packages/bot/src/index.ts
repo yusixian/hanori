@@ -698,6 +698,7 @@ export function createBot(config: BotConfig) {
         affinity: config.aiReply.affinity,
         privacy: config.privacy,
         experimentalHtmlWidgets: isExperimentalHtmlWidgetsEnabled(config.aiReply.messageConfig),
+        onLog: config.onLog,
       }),
     );
   }
