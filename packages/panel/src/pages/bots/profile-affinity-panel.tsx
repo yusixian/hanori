@@ -64,6 +64,8 @@ export function ProfileAffinityPanel({
   const [previewText, setPreviewText] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [cgs, setCgs] = useState<AffinityCgRecord[]>([]);
+  const [cgGroups, setCgGroups] = useState<Array<{ chatId: number; title: string }>>([]);
+  const [cgTargetChatId, setCgTargetChatId] = useState("");
   const [unlockMilestoneKey, setUnlockMilestoneKey] = useState("close_50");
   const [generatingMilestoneKey, setGeneratingMilestoneKey] = useState<string | null>(null);
   const [cgNotice, setCgNotice] = useState<string | null>(null);
@@ -106,6 +108,7 @@ export function ProfileAffinityPanel({
         const cgJson = await cgRes.json();
         if (cgJson.ok) {
           setCgs(cgJson.data.cgs);
+          setCgGroups(cgJson.data.groups ?? []);
           const unlockedKeys = new Set(
             (cgJson.data.cgs as AffinityCgRecord[]).map((item) => item.milestoneKey),
           );
@@ -316,6 +319,7 @@ export function ProfileAffinityPanel({
         ":milestoneKey"
       ].generate.$post({
         param: { botId, telegramId: String(telegramId), milestoneKey },
+        json: { targetChatId: cgTargetChatId ? Number(cgTargetChatId) : null },
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
@@ -329,7 +333,9 @@ export function ProfileAffinityPanel({
       setCgs(json.data.cgs);
       setCgNotice(
         json.data.deliveredToTelegram
-          ? t("affinity.cgGeneratedDelivered")
+          ? cgTargetChatId
+            ? t("affinity.cgGeneratedDeliveredGroup")
+            : t("affinity.cgGeneratedDelivered")
           : t("affinity.cgGeneratedSaved"),
       );
     } catch {
@@ -686,7 +692,20 @@ export function ProfileAffinityPanel({
             )}
           </div>
           {canManage && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Select
+                className="h-7 text-xs"
+                value={cgTargetChatId}
+                onChange={(e) => setCgTargetChatId(e.target.value)}
+                aria-label={t("affinity.cgTargetLabel")}
+              >
+                <option value="">{t("affinity.cgTargetDm")}</option>
+                {cgGroups.map((g) => (
+                  <option key={g.chatId} value={String(g.chatId)}>
+                    {t("affinity.cgTargetGroup", { title: g.title })}
+                  </option>
+                ))}
+              </Select>
               <Select
                 className="h-7 text-xs"
                 value={unlockMilestoneKey}
