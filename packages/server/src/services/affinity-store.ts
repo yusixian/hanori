@@ -28,7 +28,7 @@ import {
   resolveAffinityConfig,
   resolveAffinityTier,
 } from "@cos-tool-bot/shared";
-import { and, asc, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 
 type AffinityRow = typeof userAffinities.$inferSelect;
 type AnchorRow = typeof affinityAnchors.$inferSelect;
@@ -637,6 +637,8 @@ export class AffinityStore {
     }
 
     const since = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    // Exclude one-time history bootstrap events so newly bootstrapped users can still gain
+    // realtime affinity on the same day.
     const recentPositive = await this.db
       .select({
         total: sql<number>`coalesce(sum(${affinityEvents.delta}), 0)::int`,
@@ -646,7 +648,10 @@ export class AffinityStore {
       .where(
         and(
           eq(affinityEvents.affinityId, row.id),
-          inArray(affinityEvents.origin, ["consolidator", "system"]),
+          or(
+            eq(affinityEvents.origin, "consolidator"),
+            and(eq(affinityEvents.origin, "system"), eq(affinityEvents.operatorNote, "realtime")),
+          ),
           gt(affinityEvents.delta, 0),
           gt(affinityEvents.createdAt, since),
         ),
@@ -1187,6 +1192,7 @@ export class AffinityStore {
       scoreBefore: before,
       scoreAfter: nextScore,
       reason: params.reason.slice(0, 300),
+      operatorNote: "bootstrap",
     });
 
     for (const anchor of (params.anchors ?? []).slice(0, 2)) {

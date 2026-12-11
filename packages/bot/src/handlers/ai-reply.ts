@@ -2079,6 +2079,21 @@ export function createAiReplyHandler(
     if (usageReservation && !usageReservation.allowed) {
       diagnostic({ stage: "complete", outcome: "skipped", code: "usage_limited" });
       finalizeEngagementSample(false, "usage_denied");
+      onLog?.({
+        level: "warn",
+        message: "AI reply blocked by usage limit",
+        meta: {
+          chatId,
+          userId,
+          resource: usageResource,
+          scope: usageReservation.scope,
+          subjectKey: usageReservation.subjectKey,
+          reason: usageReservation.reason,
+          used: usageReservation.used,
+          limit: usageReservation.limit,
+          retryAt: usageReservation.retryAt?.toISOString(),
+        },
+      });
       if (shouldPersistPublicGroupMessage) {
         try {
           if (config.conversation?.completeTurns) {
@@ -2112,8 +2127,13 @@ export function createAiReplyHandler(
           isPrivate || now - (governanceNoticeAt.get(noticeKey) ?? 0) >= 5 * 60_000;
         if (shouldNotify) {
           governanceNoticeAt.set(noticeKey, now);
+          const waitMs = usageReservation.retryAt
+            ? Math.max(0, usageReservation.retryAt.getTime() - now)
+            : 0;
           const retry = usageReservation.retryAt
-            ? `，请在 ${usageReservation.retryAt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })} 后再试`
+            ? waitMs > 0 && waitMs < 60_000
+              ? `，请约 ${Math.max(1, Math.ceil(waitMs / 1000))} 秒后再试`
+              : `，请在 ${usageReservation.retryAt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Shanghai" })} (北京时间) 后再试`
             : "，请稍后再试";
           await ctx.directlyReply(`本次 AI 回复已触发用量限制${retry}。`).catch(() => {});
         }
