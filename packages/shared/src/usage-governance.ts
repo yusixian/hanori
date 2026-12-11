@@ -142,10 +142,10 @@ const DEFAULT_LIMITS: Readonly<
   Record<UsageResource, Partial<Record<UsageScope, Readonly<UsageLimits>>>>
 > = Object.freeze({
   ai_reply: Object.freeze({
-    bot: Object.freeze({ hour: 500, day: 5_000 }),
-    chat: Object.freeze({ hour: 120, day: 1_000 }),
-    user_global: Object.freeze({ hour: 50, day: 200 }),
-    chat_user: Object.freeze({ cooldownMs: 10_000, hour: 20, day: 100 }),
+    bot: Object.freeze({ hour: 2_000, day: 20_000 }),
+    chat: Object.freeze({ hour: 600, day: 5_000 }),
+    user_global: Object.freeze({ hour: 240, day: 1_500 }),
+    chat_user: Object.freeze({ cooldownMs: 3_000, hour: 120, day: 800 }),
   }),
   image: Object.freeze({
     bot: Object.freeze({ hour: 500, day: 5_000 }),
@@ -154,7 +154,7 @@ const DEFAULT_LIMITS: Readonly<
     chat_user: Object.freeze({ cooldownMs: 5_000, hour: 30, day: 120 }),
   }),
   proactive_reply: Object.freeze({
-    bot: Object.freeze({ hour: 30 }),
+    bot: Object.freeze({ hour: 60 }),
   }),
 });
 

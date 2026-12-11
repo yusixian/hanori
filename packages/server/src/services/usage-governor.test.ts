@@ -159,9 +159,9 @@ function settledReservation(input: {
 describe("usage governance defaults", () => {
   it("keeps AI, image, and proactive traffic on separate default ceilings", () => {
     expect(getDefaultUsageLimits("ai_reply", "chat_user", "group")).toEqual({
-      cooldownMs: 10_000,
-      hour: 20,
-      day: 100,
+      cooldownMs: 3_000,
+      hour: 120,
+      day: 800,
     });
     expect(getDefaultUsageLimits("image", "chat", "group")).toEqual({ hour: 120, day: 1_000 });
     expect(getDefaultUsageLimits("image", "chat_user", "group")).toEqual({
@@ -169,7 +169,7 @@ describe("usage governance defaults", () => {
       hour: 30,
       day: 120,
     });
-    expect(getDefaultUsageLimits("proactive_reply", "bot", "group")).toEqual({ hour: 30 });
+    expect(getDefaultUsageLimits("proactive_reply", "bot", "group")).toEqual({ hour: 60 });
     expect(getDefaultUsageLimits("ai_reply", "chat_user", "private")).toBeUndefined();
   });
 
@@ -196,12 +196,12 @@ describe("usage governance defaults", () => {
 
 describe("UsageGovernor", () => {
   it("rejects when any parent ceiling fails even if the chat-user scope remains available", async () => {
-    const prior = Array.from({ length: 5 }, (_, index) =>
+    const prior = Array.from({ length: 6 }, (_, index) =>
       settledReservation({
         id: `prior-${index}`,
         chatId: -100 - index,
         userId: 42,
-        units: 10,
+        units: 40,
         reservedAt: new Date(NOW.getTime() - 30_000 - index),
       }),
     );
@@ -221,8 +221,8 @@ describe("UsageGovernor", () => {
       reason: "hour",
       scope: "user_global",
       subjectKey: "42",
-      limit: 50,
-      used: 50,
+      limit: 240,
+      used: 240,
     });
     expect(tx.insertReservation).not.toHaveBeenCalled();
   });
@@ -256,7 +256,7 @@ describe("UsageGovernor", () => {
           chatId: -100,
           userId: 42,
           units: 1,
-          reservedAt: new Date(NOW.getTime() - 5_000),
+          reservedAt: new Date(NOW.getTime() - 1_000),
         }),
       ],
     });
@@ -271,7 +271,7 @@ describe("UsageGovernor", () => {
     });
 
     expect(result).toMatchObject({ allowed: false, reason: "cooldown", scope: "chat_user" });
-    if (!result.allowed) expect(result.retryAt).toEqual(new Date(NOW.getTime() + 5_000));
+    if (!result.allowed) expect(result.retryAt).toEqual(new Date(NOW.getTime() + 2_000));
   });
 
   it("settles partial usage by releasing the unused durable reservation", async () => {
@@ -360,7 +360,7 @@ describe("UsageGovernor", () => {
   });
 
   it("keeps random proactive replies outside normal user quotas", async () => {
-    const prior = Array.from({ length: 30 }, (_, index) =>
+    const prior = Array.from({ length: 60 }, (_, index) =>
       settledReservation({
         id: `random-${index}`,
         resource: "proactive_reply",
@@ -385,7 +385,7 @@ describe("UsageGovernor", () => {
       allowed: false,
       reason: "hour",
       scope: "bot",
-      limit: 30,
+      limit: 60,
     });
     expect(tx.listRecentUsage).toHaveBeenCalledTimes(1);
   });
