@@ -445,6 +445,119 @@ export function AffinitySection({
           </div>
 
           <div className="space-y-3 border-t pt-4">
+            <div className="text-sm font-medium">{t("affinity.cgTitle")}</div>
+            <p className="text-muted-foreground text-xs">{t("affinity.cgDescription")}</p>
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="affinityCgEnabled"
+                  checked={resolved.cg?.enabled ?? false}
+                  onCheckedChange={(enabled) => onUpdate({ cg: { ...resolved.cg!, enabled } })}
+                />
+                <label htmlFor="affinityCgEnabled" className="text-sm">
+                  {t("affinity.cgEnable")}
+                </label>
+              </div>
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="affinityCgAutoGenerate"
+                  disabled={!(resolved.cg?.enabled ?? false)}
+                  checked={resolved.cg?.autoGenerate ?? false}
+                  onCheckedChange={(autoGenerate) =>
+                    onUpdate({ cg: { ...resolved.cg!, autoGenerate } })
+                  }
+                />
+                <label htmlFor="affinityCgAutoGenerate" className="text-sm">
+                  {t("affinity.cgAutoGenerate")}
+                </label>
+              </div>
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="affinityCgOverflowPrivateOnly"
+                  disabled={!(resolved.cg?.enabled ?? false)}
+                  checked={resolved.cg?.overflowPrivateOnly ?? false}
+                  onCheckedChange={(overflowPrivateOnly) =>
+                    onUpdate({ cg: { ...resolved.cg!, overflowPrivateOnly } })
+                  }
+                />
+                <label htmlFor="affinityCgOverflowPrivateOnly" className="text-sm">
+                  {t("affinity.cgOverflowPrivateOnly")}
+                </label>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">{t("affinity.cgBotAppearance")}</label>
+              <Input
+                disabled={!(resolved.cg?.enabled ?? false)}
+                value={resolved.cg?.botAppearancePrompt ?? ""}
+                onChange={(e) =>
+                  onUpdate({
+                    cg: { ...resolved.cg!, botAppearancePrompt: e.target.value },
+                  })
+                }
+                placeholder={t("affinity.cgBotAppearancePlaceholder")}
+              />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-sm">
+                <span>{t("affinity.cgOverflowStep")}</span>
+                <Input
+                  type="number"
+                  min={5}
+                  max={100}
+                  disabled={!(resolved.cg?.enabled ?? false)}
+                  value={resolved.cg?.overflowStep ?? 20}
+                  onChange={(e) =>
+                    onUpdate({
+                      cg: { ...resolved.cg!, overflowStep: Number(e.target.value) },
+                    })
+                  }
+                />
+              </label>
+              <label className="space-y-1 text-sm">
+                <span>{t("affinity.cgMaxOverflow")}</span>
+                <Input
+                  type="number"
+                  min={1}
+                  max={20}
+                  disabled={!(resolved.cg?.enabled ?? false)}
+                  value={resolved.cg?.maxOverflowCgs ?? 5}
+                  onChange={(e) =>
+                    onUpdate({
+                      cg: { ...resolved.cg!, maxOverflowCgs: Number(e.target.value) },
+                    })
+                  }
+                />
+              </label>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(["close_50", "bonded_80", "max_100", "overflow"] as const).map((stage) => (
+                <label key={stage} className="space-y-1 text-sm">
+                  <span>{t(`affinity.cgStage.${stage}`)}</span>
+                  <Input
+                    disabled={!(resolved.cg?.enabled ?? false)}
+                    value={resolved.cg?.stagePrompts?.[stage] ?? ""}
+                    onChange={(e) =>
+                      onUpdate({
+                        cg: {
+                          ...resolved.cg!,
+                          stagePrompts: {
+                            ...resolved.cg!.stagePrompts,
+                            [stage]: e.target.value,
+                          },
+                        },
+                      })
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-3 border-t pt-4">
             <div className="text-sm font-medium">{t("affinity.tiersTitle")}</div>
             <p className="text-muted-foreground text-xs">{t("affinity.tiersDescription")}</p>
             <div className="space-y-3">

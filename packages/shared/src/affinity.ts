@@ -103,6 +103,108 @@ export interface AffinityRealtimeConfig {
   maxNegativePerTurn: number;
 }
 
+export type AffinityCgStatus = "unlocked" | "generating" | "ready" | "failed";
+
+export type AffinityCgStageKey = "close_50" | "bonded_80" | "max_100" | "overflow";
+
+export interface AffinityCgStagePrompts {
+  close_50: string;
+  bonded_80: string;
+  max_100: string;
+  overflow: string;
+}
+
+export interface AffinityCgConfig {
+  enabled: boolean;
+  autoGenerate: boolean;
+  botCharacterId?: number | null;
+  botAppearancePrompt?: string;
+  overflowStep: number;
+  maxOverflowCgs: number;
+  overflowPrivateOnly: boolean;
+  stagePrompts: AffinityCgStagePrompts;
+}
+
+export const DEFAULT_AFFINITY_CG_STAGE_PROMPTS: AffinityCgStagePrompts = {
+  close_50:
+    "温暖轻松的日常相处画面，如并肩散步、咖啡馆或街角分享小物与饮品，自然微笑与舒适距离，柔和日光氛围",
+  bonded_80:
+    "黄昏或夜景下的专属秘密时刻，充满明显偏爱与默契的亲近构图，暖色调光影、细腻表情与轻度依偎感",
+  max_100:
+    "史诗级高光纪念 CG，烟花星夜或璀璨舞台谢幕后的专属对视与牵手时刻，电影级光影、极高精致度与宿命感",
+  overflow:
+    "极稀有隐藏彩蛋差分 CG，梦幻平行世界、特别节日/换装演出或充满惊喜反转的专属私藏画面，极致华丽与浪漫",
+};
+
+export const DEFAULT_AFFINITY_CG_CONFIG: AffinityCgConfig = {
+  enabled: false,
+  autoGenerate: false,
+  botCharacterId: null,
+  botAppearancePrompt: "",
+  overflowStep: 20,
+  maxOverflowCgs: 5,
+  overflowPrivateOnly: false,
+  stagePrompts: DEFAULT_AFFINITY_CG_STAGE_PROMPTS,
+};
+
+export interface AffinityCgRecord {
+  id: number;
+  affinityId: number;
+  botId: string;
+  telegramId: number;
+  milestoneKey: string;
+  status: AffinityCgStatus;
+  telegramFileId: string | null;
+  imagePath: string | null;
+  caption: string | null;
+  promptSummary: string | null;
+  errorMessage: string | null;
+  unlockedAt: string;
+  generatedAt: string | null;
+}
+
+export function getAffinityCgMilestoneMeta(milestoneKey: string): {
+  stageKey: AffinityCgStageKey;
+  label: string;
+  shortLabel: string;
+  isOverflow: boolean;
+  overflowIndex?: number;
+} {
+  if (milestoneKey === "close_50") {
+    return {
+      stageKey: "close_50",
+      label: "亲近 · 50分纪念 CG",
+      shortLabel: "亲近 50",
+      isOverflow: false,
+    };
+  }
+  if (milestoneKey === "bonded_80") {
+    return {
+      stageKey: "bonded_80",
+      label: "偏爱 · 80分纪念 CG",
+      shortLabel: "偏爱 80",
+      isOverflow: false,
+    };
+  }
+  if (milestoneKey === "max_100") {
+    return {
+      stageKey: "max_100",
+      label: "满级 · 100分终章 CG",
+      shortLabel: "满级 100",
+      isOverflow: false,
+    };
+  }
+  const match = /^overflow_(\d+)$/.exec(milestoneKey);
+  const idx = match ? Number(match[1]) : 1;
+  return {
+    stageKey: "overflow",
+    label: `溢出隐藏 CG #${idx}`,
+    shortLabel: `隐藏 #${idx}`,
+    isOverflow: true,
+    overflowIndex: idx,
+  };
+}
+
 export interface AffinityConfig {
   enabled: boolean;
   /** Optional lightweight model override for /affinity cards, sulking soothe, and realtime checks. */
@@ -112,6 +214,7 @@ export interface AffinityConfig {
   sulking: AffinitySulkingConfig;
   card: AffinityCardConfig;
   realtime?: AffinityRealtimeConfig;
+  cg?: AffinityCgConfig;
   tiers?: Partial<Record<AffinityTierKey, AffinityTierOverride>>;
 }
 
@@ -147,6 +250,7 @@ export const DEFAULT_AFFINITY_CONFIG: AffinityConfig = {
     cooldownMinutes: 5,
   },
   realtime: DEFAULT_AFFINITY_REALTIME_CONFIG,
+  cg: DEFAULT_AFFINITY_CG_CONFIG,
 };
 
 export function resolveAffinityConfig(config?: Partial<AffinityConfig> | null): AffinityConfig {
@@ -202,6 +306,24 @@ export function resolveAffinityConfig(config?: Partial<AffinityConfig> | null): 
         config?.realtime?.maxPositivePerTurn ?? DEFAULT_AFFINITY_REALTIME_CONFIG.maxPositivePerTurn,
       maxNegativePerTurn:
         config?.realtime?.maxNegativePerTurn ?? DEFAULT_AFFINITY_REALTIME_CONFIG.maxNegativePerTurn,
+    },
+    cg: {
+      enabled: config?.cg?.enabled ?? DEFAULT_AFFINITY_CG_CONFIG.enabled,
+      autoGenerate: config?.cg?.autoGenerate ?? DEFAULT_AFFINITY_CG_CONFIG.autoGenerate,
+      botCharacterId: config?.cg?.botCharacterId ?? DEFAULT_AFFINITY_CG_CONFIG.botCharacterId,
+      botAppearancePrompt:
+        config?.cg?.botAppearancePrompt ?? DEFAULT_AFFINITY_CG_CONFIG.botAppearancePrompt,
+      overflowStep: config?.cg?.overflowStep ?? DEFAULT_AFFINITY_CG_CONFIG.overflowStep,
+      maxOverflowCgs: config?.cg?.maxOverflowCgs ?? DEFAULT_AFFINITY_CG_CONFIG.maxOverflowCgs,
+      overflowPrivateOnly:
+        config?.cg?.overflowPrivateOnly ?? DEFAULT_AFFINITY_CG_CONFIG.overflowPrivateOnly,
+      stagePrompts: {
+        close_50: config?.cg?.stagePrompts?.close_50 ?? DEFAULT_AFFINITY_CG_STAGE_PROMPTS.close_50,
+        bonded_80:
+          config?.cg?.stagePrompts?.bonded_80 ?? DEFAULT_AFFINITY_CG_STAGE_PROMPTS.bonded_80,
+        max_100: config?.cg?.stagePrompts?.max_100 ?? DEFAULT_AFFINITY_CG_STAGE_PROMPTS.max_100,
+        overflow: config?.cg?.stagePrompts?.overflow ?? DEFAULT_AFFINITY_CG_STAGE_PROMPTS.overflow,
+      },
     },
     tiers: config?.tiers,
   };
@@ -364,6 +486,7 @@ export interface UserAffinityRecord {
   telegramId: number;
   scopeChatId: number | null;
   score: number;
+  overflowPoints: number;
   tier: AffinityTierDefinition;
   baseFloor: number | null;
   isLocked: boolean;
@@ -422,6 +545,7 @@ export interface AffinityRealtimeResult {
   enteredSulking?: boolean;
   reason?: string;
   inlineBadge?: string;
+  unlockedMilestones?: string[];
 }
 
 export function formatAffinityInlineBadge(params: {
@@ -486,4 +610,43 @@ export interface AffinityCallbacks {
     privacyMode?: "normal" | "isolated" | "off";
     forceRefresh?: boolean;
   }): Promise<AffinityCardResult>;
+  listAffinityCgs?(params: {
+    telegramId: number;
+    chatId: number;
+    privacyMode?: "normal" | "isolated" | "off";
+  }): Promise<{
+    enabled: boolean;
+    score: number;
+    overflowPoints: number;
+    overflowStep: number;
+    overflowPrivateOnly: boolean;
+    cgs: AffinityCgRecord[];
+  }>;
+  generateAffinityCg?(params: {
+    telegramId: number;
+    displayName: string;
+    chatId: number;
+    isPrivate: boolean;
+    privacyMode?: "normal" | "isolated" | "off";
+    milestoneKey: string;
+  }): Promise<
+    | {
+        status: "ok";
+        cg: AffinityCgRecord;
+        imageBytes?: Uint8Array;
+        mimeType?: string;
+      }
+    | {
+        status:
+          | "disabled"
+          | "privacy_off"
+          | "private_only"
+          | "not_unlocked"
+          | "already_generating"
+          | "failed";
+        error?: string;
+        cg?: AffinityCgRecord;
+      }
+  >;
+  saveAffinityCgTelegramFileId?(cgId: number, telegramFileId: string): Promise<void>;
 }

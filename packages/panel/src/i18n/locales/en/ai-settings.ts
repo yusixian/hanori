@@ -735,6 +735,23 @@ export const aiSettings = {
     realtimeCooldownMinutes: "Positive realtime cooldown per user (minutes)",
     realtimeMaxPositive: "Max realtime positive gain per turn",
     realtimeMaxNegative: "Max realtime negative drop per turn",
+    cgTitle: "Milestone & Overflow Commemorative CGs",
+    cgDescription:
+      "Unlock custom AI-generated commemorative CGs at 50 (Close), 80 (Bonded), 100 (Max), and hidden overflow milestones after 100. Combines Bot appearance, the user's bound OC (or first-person POV), and shared memory anchors.",
+    cgEnable: "Enable commemorative CGs",
+    cgAutoGenerate: "Auto-generate on natural unlock (skip button click)",
+    cgOverflowPrivateOnly: "Overflow hidden CGs: private chat only",
+    cgBotAppearance: "Bot base appearance prompt (for CG illustration)",
+    cgBotAppearancePlaceholder:
+      "e.g. silver-haired anime idol girl, purple eyes, star hairpins, white stage dress",
+    cgOverflowStep: "Overflow points per hidden CG (after score 100)",
+    cgMaxOverflow: "Max overflow hidden CGs per user",
+    cgStage: {
+      close_50: "Stage 50 (Close) atmosphere",
+      bonded_80: "Stage 80 (Bonded) atmosphere",
+      max_100: "Stage 100 (Max) finale atmosphere",
+      overflow: "Overflow hidden CG atmosphere",
+    },
     tiersTitle: "Relationship tiers & persona guidance",
     tiersDescription:
       "Leave empty to use default labels and guidance. Only semantic tiers are injected into prompts—never raw numeric scores.",

@@ -1,3 +1,4 @@
+import path from "node:path";
 import { formatAffinitySection } from "@cos-tool-bot/bot";
 import type { Database } from "@cos-tool-bot/database";
 import { bots, peopleProfiles } from "@cos-tool-bot/database";
@@ -8,6 +9,7 @@ import { Hono } from "hono";
 import type { Logger } from "pino";
 import { z } from "zod";
 import { AffinityAiService } from "../services/affinity-ai-service.js";
+import { AffinityCgService } from "../services/affinity-cg-service.js";
 import { AffinityStore } from "../services/affinity-store.js";
 import { toAiConfigRuntime } from "../services/ai-config-runtime.js";
 
@@ -51,6 +53,13 @@ const singleBootstrapSchema = z.object({
   force: z.boolean().optional(),
 });
 
+const unlockCgSchema = z.object({
+  milestoneKey: z
+    .string()
+    .trim()
+    .regex(/^(close_50|bonded_80|max_100|overflow_[1-9]\d?)$/),
+});
+
 function parseTelegramId(raw: string): number | null {
   const value = Number(raw);
   return Number.isSafeInteger(value) && value > 0 ? value : null;
@@ -59,6 +68,7 @@ function parseTelegramId(raw: string): number | null {
 export function affinityRoutes(db: Database, encryptionKey: string, logger?: Logger) {
   const store = new AffinityStore(db);
   const affinityAi = new AffinityAiService(store, logger, undefined, db);
+  const affinityCg = new AffinityCgService(db, store, path.resolve("data"), logger);
 
   async function loadBotConfig(botId: string) {
     const [bot] = await db
@@ -316,5 +326,99 @@ export function affinityRoutes(db: Database, encryptionKey: string, logger?: Log
           data: { promptText, tier: record.tier, transientState: record.transientState },
         });
       },
-    );
+    )
+    .get("/:botId/affinities/:telegramId/cgs", async (c) => {
+      const botId = c.req.param("botId");
+      const telegramId = parseTelegramId(c.req.param("telegramId"));
+      if (telegramId === null) {
+        return c.json({ ok: false as const, error: "Invalid telegramId" }, 400);
+      }
+      const bot = await loadBotConfig(botId);
+      if (!bot) return c.json({ ok: false as const, error: "Bot not found" }, 404);
+      const { record, cgs } = await store.syncAndListCgs({
+        botId,
+        telegramId,
+        scopeChatId: null,
+        configInput: bot.aiConfig?.affinityConfig,
+      });
+      return c.json({
+        ok: true as const,
+        data: {
+          overflowPoints: record.overflowPoints,
+          cgs,
+        },
+      });
+    })
+    .post(
+      "/:botId/affinities/:telegramId/cgs/unlock",
+      zValidator("json", unlockCgSchema),
+      async (c) => {
+        const botId = c.req.param("botId");
+        const telegramId = parseTelegramId(c.req.param("telegramId"));
+        if (telegramId === null) {
+          return c.json({ ok: false as const, error: "Invalid telegramId" }, 400);
+        }
+        const bot = await loadBotConfig(botId);
+        if (!bot) return c.json({ ok: false as const, error: "Bot not found" }, 404);
+        const { milestoneKey } = c.req.valid("json");
+        const cg = await store.unlockCgManually({
+          botId,
+          telegramId,
+          scopeChatId: null,
+          milestoneKey,
+        });
+        const { cgs } = await store.syncAndListCgs({
+          botId,
+          telegramId,
+          scopeChatId: null,
+          configInput: bot.aiConfig?.affinityConfig,
+        });
+        return c.json({ ok: true as const, data: { cg, cgs } });
+      },
+    )
+    .post("/:botId/affinities/:telegramId/cgs/:milestoneKey/reset", async (c) => {
+      const botId = c.req.param("botId");
+      const telegramId = parseTelegramId(c.req.param("telegramId"));
+      const milestoneKey = c.req.param("milestoneKey");
+      if (telegramId === null) {
+        return c.json({ ok: false as const, error: "Invalid telegramId" }, 400);
+      }
+      const bot = await loadBotConfig(botId);
+      if (!bot) return c.json({ ok: false as const, error: "Bot not found" }, 404);
+      const cg = await store.resetCgForRegeneration({
+        botId,
+        telegramId,
+        scopeChatId: null,
+        milestoneKey,
+      });
+      if (!cg) return c.json({ ok: false as const, error: "CG not found" }, 404);
+      const { cgs } = await store.syncAndListCgs({
+        botId,
+        telegramId,
+        scopeChatId: null,
+        configInput: bot.aiConfig?.affinityConfig,
+      });
+      return c.json({ ok: true as const, data: { cg, cgs } });
+    })
+    .get("/:botId/affinities/cgs/:cgId/image", async (c) => {
+      const botId = c.req.param("botId");
+      const cgId = Number(c.req.param("cgId"));
+      if (!Number.isSafeInteger(cgId) || cgId <= 0) {
+        return c.json({ ok: false as const, error: "Invalid cgId" }, 400);
+      }
+      const cg = await store.getCgById(botId, cgId);
+      if (!cg || !cg.imagePath) {
+        return c.json({ ok: false as const, error: "CG image not found" }, 404);
+      }
+      const disk = await affinityCg.readCgImageBytes(cg.imagePath);
+      if (!disk) {
+        return c.json({ ok: false as const, error: "CG image file unavailable" }, 404);
+      }
+      return new Response(new Uint8Array(disk.bytes), {
+        headers: {
+          "Content-Type": disk.mimeType,
+          "Cache-Control": "private, max-age=3600",
+        },
+      });
+    });
 }

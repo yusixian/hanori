@@ -76,6 +76,7 @@ import {
   DEFAULT_MESSAGE_CONFIG,
   DEFAULT_TIMEOUT_CONFIG,
   formatConversationForwardOrigin,
+  getAffinityCgMilestoneMeta,
   inferCapabilities,
   isRichMessageEnabled,
   isStreamReplyMode,
@@ -85,7 +86,7 @@ import {
 import type { LanguageModel, Tool, UserModelMessage } from "ai";
 import { stepCountIs, streamText } from "ai";
 import { prepareFinalAnswerStep } from "../utils/final-answer-step.js";
-import type { Api, MiddlewareFn } from "grammy";
+import { InlineKeyboard, InputFile, type Api, type MiddlewareFn } from "grammy";
 import type { Message, User } from "grammy/types";
 import type { BotContext, WrapperContext } from "../context.js";
 import { canAccessAiChat } from "../guards/ai-chat-access.js";
@@ -3609,7 +3610,65 @@ export function createAiReplyHandler(
                 if (!result.changed || !result.inlineBadge || !showInlineBadge) return;
                 const nextText = `${targetText}\n\n${result.inlineBadge}`;
                 if (nextText.length > 4096) return;
-                await ctx.api.editMessageText(chatId, targetMsgId, nextText).catch(() => {});
+                const unlocked = result.unlockedMilestones ?? [];
+                let replyMarkup: InlineKeyboard | undefined;
+                if (unlocked.length > 0 && config.affinityConfig?.cg?.enabled) {
+                  replyMarkup = new InlineKeyboard();
+                  for (const key of unlocked.slice(0, 2)) {
+                    const meta = getAffinityCgMilestoneMeta(key);
+                    replyMarkup.text(`🎨 立即绘制【${meta.shortLabel}】`, `affcg:${userId}:${key}`);
+                  }
+                }
+                await ctx.api
+                  .editMessageText(
+                    chatId,
+                    targetMsgId,
+                    nextText,
+                    replyMarkup ? { reply_markup: replyMarkup } : undefined,
+                  )
+                  .catch(() => {});
+
+                // Optional auto-drop mode: immediately generate and send newly unlocked CG.
+                if (
+                  unlocked.length > 0 &&
+                  config.affinityConfig?.cg?.enabled &&
+                  config.affinityConfig.cg.autoGenerate &&
+                  config.affinity?.generateAffinityCg
+                ) {
+                  for (const key of unlocked.slice(0, 1)) {
+                    const meta = getAffinityCgMilestoneMeta(key);
+                    const cgRes = await config.affinity.generateAffinityCg({
+                      telegramId: userId,
+                      displayName: userName,
+                      chatId,
+                      isPrivate,
+                      privacyMode,
+                      milestoneKey: key,
+                    });
+                    if (cgRes.status === "ok" && (cgRes.cg.telegramFileId || cgRes.imageBytes)) {
+                      const caption = `✨ 【${meta.label}】\n\n${cgRes.cg.caption || ""}`
+                        .trim()
+                        .slice(0, 1024);
+                      const photoInput = cgRes.cg.telegramFileId
+                        ? cgRes.cg.telegramFileId
+                        : new InputFile(cgRes.imageBytes!, `affinity-cg-${key}.png`);
+                      const sent = await ctx.api
+                        .sendPhoto(chatId, photoInput, {
+                          caption,
+                          ...(msg.is_topic_message && msg.message_thread_id
+                            ? { message_thread_id: msg.message_thread_id }
+                            : {}),
+                        })
+                        .catch(() => null);
+                      const fid = sent?.photo?.at(-1)?.file_id;
+                      if (fid && !cgRes.cg.telegramFileId) {
+                        void config.affinity
+                          .saveAffinityCgTelegramFileId?.(cgRes.cg.id, fid)
+                          .catch(() => {});
+                      }
+                    }
+                  }
+                }
               })
               .catch(() => {});
           }

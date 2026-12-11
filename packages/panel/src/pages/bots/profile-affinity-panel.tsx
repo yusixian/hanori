@@ -1,3 +1,4 @@
+import { AuthImage } from "@/components/ui/auth-image";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,13 +7,17 @@ import { Switch } from "@/components/ui/switch";
 import { client } from "@/lib/client";
 import type {
   AffinityAnchorKind,
+  AffinityCgRecord,
   AffinityEventRecord,
   UserAffinityRecord,
 } from "@cos-tool-bot/shared";
+import { getAffinityCgMilestoneMeta } from "@cos-tool-bot/shared";
 import {
   Crown,
   Eye,
+  Gift,
   Heart,
+  Image as ImageIcon,
   Loader2,
   Lock,
   Pin,
@@ -58,6 +63,8 @@ export function ProfileAffinityPanel({
 
   const [previewText, setPreviewText] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [cgs, setCgs] = useState<AffinityCgRecord[]>([]);
+  const [unlockMilestoneKey, setUnlockMilestoneKey] = useState("close_50");
 
   const syncFromRecord = useCallback(
     (next: UserAffinityRecord) => {
@@ -79,9 +86,14 @@ export function ProfileAffinityPanel({
     setLoading(true);
     setError(null);
     try {
-      const res = await client.api.bots[":botId"].affinities[":telegramId"].$get({
-        param: { botId, telegramId: String(telegramId) },
-      });
+      const [res, cgRes] = await Promise.all([
+        client.api.bots[":botId"].affinities[":telegramId"].$get({
+          param: { botId, telegramId: String(telegramId) },
+        }),
+        client.api.bots[":botId"].affinities[":telegramId"].cgs.$get({
+          param: { botId, telegramId: String(telegramId) },
+        }),
+      ]);
       const json = await res.json();
       if (!res.ok || !json.ok) {
         setError(t("affinity.loadFailed"));
@@ -89,6 +101,10 @@ export function ProfileAffinityPanel({
       }
       syncFromRecord(json.data.record);
       setEvents(json.data.events);
+      if (cgRes.ok) {
+        const cgJson = await cgRes.json();
+        if (cgJson.ok) setCgs(cgJson.data.cgs);
+      }
     } catch {
       setError(t("affinity.loadFailed"));
     } finally {
@@ -245,6 +261,49 @@ export function ProfileAffinityPanel({
         setPreviewText(null);
         await load();
       }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUnlockCg = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await client.api.bots[":botId"].affinities[":telegramId"].cgs.unlock.$post({
+        param: { botId, telegramId: String(telegramId) },
+        json: { milestoneKey: unlockMilestoneKey },
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setError(t("affinity.saveFailed"));
+        return;
+      }
+      setCgs(json.data.cgs);
+    } catch {
+      setError(t("affinity.saveFailed"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleResetCg = async (milestoneKey: string) => {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await client.api.bots[":botId"].affinities[":telegramId"].cgs[
+        ":milestoneKey"
+      ].reset.$post({
+        param: { botId, telegramId: String(telegramId), milestoneKey },
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setError(t("affinity.saveFailed"));
+        return;
+      }
+      setCgs(json.data.cgs);
+    } catch {
+      setError(t("affinity.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -562,6 +621,94 @@ export function ProfileAffinityPanel({
           </div>
         </fieldset>
       )}
+
+      <div className="space-y-2 border-t pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-medium">
+            <ImageIcon className="h-3.5 w-3.5" />
+            <span>{t("affinity.cgsTitle")}</span>
+            {record.score >= 100 && (
+              <Badge variant="muted">
+                {t("affinity.overflowPointsBadge", { points: record.overflowPoints })}
+              </Badge>
+            )}
+          </div>
+          {canManage && (
+            <div className="flex items-center gap-1.5">
+              <Select
+                className="h-7 text-xs"
+                value={unlockMilestoneKey}
+                onChange={(e) => setUnlockMilestoneKey(e.target.value)}
+              >
+                <option value="close_50">亲近 50 (close_50)</option>
+                <option value="bonded_80">偏爱 80 (bonded_80)</option>
+                <option value="max_100">满级 100 (max_100)</option>
+                <option value="overflow_1">隐藏 #1 (overflow_1)</option>
+                <option value="overflow_2">隐藏 #2 (overflow_2)</option>
+                <option value="overflow_3">隐藏 #3 (overflow_3)</option>
+              </Select>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={saving}
+                onClick={() => void handleUnlockCg()}
+              >
+                <Gift className="h-3.5 w-3.5" />
+                {t("affinity.airdropCg")}
+              </Button>
+            </div>
+          )}
+        </div>
+        {cgs.length === 0 ? (
+          <p className="text-muted-foreground text-xs">{t("affinity.noCgs")}</p>
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-2">
+            {cgs.map((cg) => {
+              const meta = getAffinityCgMilestoneMeta(cg.milestoneKey);
+              return (
+                <div
+                  key={cg.id}
+                  className="bg-background space-y-2 rounded-md border p-2.5 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium">{meta.label}</span>
+                    <div className="flex items-center gap-1">
+                      <Badge variant="muted">{cg.status}</Badge>
+                      {canManage && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-1.5 text-[11px]"
+                          disabled={saving}
+                          onClick={() => void handleResetCg(cg.milestoneKey)}
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          {t("affinity.resetCg")}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  {cg.status === "ready" && cg.imagePath && (
+                    <AuthImage
+                      src={`/api/bots/${botId}/affinities/cgs/${cg.id}/image`}
+                      alt={meta.label}
+                      className="max-h-48 w-full rounded object-cover"
+                    />
+                  )}
+                  {cg.caption && (
+                    <p className="text-muted-foreground whitespace-pre-wrap">{cg.caption}</p>
+                  )}
+                  {cg.errorMessage && (
+                    <p className="text-destructive text-[11px]">{cg.errorMessage}</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       <div className="space-y-1.5 border-t pt-3">
         <div className="text-xs font-medium">{t("affinity.eventsTitle")}</div>

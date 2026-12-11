@@ -271,6 +271,11 @@ export const botData = {
       "历史记忆初评完成：初始化 {{bootstrapped}} 人，跳过 {{skipped}} 人，失败 {{failed}} 人。",
     bootstrapFailed: "从历史记忆补扫好感度失败，请确认 Bot 已配置可用 AI 模型。",
     bootstrapNoHistory: "这位群友还没有足够的历史档案或记忆可供初评。",
+    cgsTitle: "好感度纪念 CG 画册",
+    overflowPointsBadge: "隐藏溢出：{{points}} 点",
+    airdropCg: "空投解锁",
+    resetCg: "重绘",
+    noCgs: "暂未解锁任何纪念 CG。",
   },
   generationLibrary: {
     eyebrow: "生图素材",

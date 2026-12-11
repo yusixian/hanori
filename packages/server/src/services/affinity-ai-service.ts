@@ -19,7 +19,11 @@ import type {
   UserAffinityRecord,
   UserPrivacyMode,
 } from "@cos-tool-bot/shared";
-import { formatAffinityInlineBadge, resolveAffinityConfig } from "@cos-tool-bot/shared";
+import {
+  formatAffinityInlineBadge,
+  getAffinityCgMilestoneMeta,
+  resolveAffinityConfig,
+} from "@cos-tool-bot/shared";
 import { generateText } from "ai";
 import { and, desc, eq, isNotNull, isNull, or } from "drizzle-orm";
 import type { Logger } from "pino";
@@ -317,7 +321,7 @@ export class AffinityAiService {
         return { changed: false, delta: 0 };
       }
 
-      const inlineBadge = realtime.showInlineBadge
+      let inlineBadge = realtime.showInlineBadge
         ? formatAffinityInlineBadge({
             delta: applied.effectiveDelta,
             scoreAfter: applied.scoreAfter,
@@ -328,6 +332,14 @@ export class AffinityAiService {
           })
         : undefined;
 
+      if (applied.unlockedMilestones.length > 0) {
+        const labels = applied.unlockedMilestones
+          .map((key) => `【${getAffinityCgMilestoneMeta(key).label}】`)
+          .join("、");
+        const unlockLine = `🎉 已解锁专属纪念 CG：${labels}（发 /affinity cg 或点下方按钮绘制）`;
+        inlineBadge = inlineBadge ? `${inlineBadge}\n${unlockLine}` : unlockLine;
+      }
+
       return {
         changed: true,
         delta: applied.effectiveDelta,
@@ -337,6 +349,7 @@ export class AffinityAiService {
         enteredSulking: applied.enteredSulking,
         reason: parsed.reason,
         inlineBadge,
+        unlockedMilestones: applied.unlockedMilestones,
       };
     } catch (error) {
       this.logger?.debug({ error, botId: params.botId }, "Realtime affinity evaluation skipped");
@@ -522,6 +535,15 @@ export class AffinityAiService {
         extraLines.push(
           `\n✨ 共同心意锚点：\n${anchors.map((a) => `· [${a.kind === "milestone" ? "里程碑" : "印象"}] ${a.content}`).join("\n")}`,
         );
+      }
+      if (config.cg?.enabled && record.score >= 100) {
+        const step = Math.max(1, config.cg.overflowStep);
+        const mod = record.overflowPoints % step;
+        extraLines.push(
+          `\n🎁 隐藏心意溢出进度：${mod} / ${step}（发 /affinity cg 查看专属纪念 CG 画册）`,
+        );
+      } else if (config.cg?.enabled && record.score >= 50) {
+        extraLines.push(`\n🎨 已解锁阶段纪念 CG，发 /affinity cg 查看或绘制`);
       }
       const assembled = body ? `${header}\n\n${body}${extraLines.join("")}` : fallbackText;
       await this.store.saveCachedCard(record.id, assembled);

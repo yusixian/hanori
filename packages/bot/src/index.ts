@@ -40,7 +40,7 @@ import { createHelpCommand } from "./commands/help.js";
 import { createMd2tgCommand } from "./commands/md2tg.js";
 import { createModelCommand } from "./commands/model.js";
 import { createProviderCommand } from "./commands/provider.js";
-import { createAffinityCommand } from "./commands/affinity.js";
+import { createAffinityCgCallbackHandler, createAffinityCommand } from "./commands/affinity.js";
 import { createPrivacyCommand } from "./commands/privacy.js";
 import { createImageGenCommand } from "./commands/imagegen.js";
 import { type McpCommandConfig, createMcpCommand } from "./commands/mcp.js";
@@ -929,8 +929,16 @@ export function createBot(config: BotConfig) {
           onCancelTimer: config.timerCallbacks.onCancelTimer,
         })
       : undefined;
+    const affinityCgCallbackQueryHandler = config.aiReply?.affinity
+      ? createAffinityCgCallbackHandler({
+          affinity: config.aiReply.affinity,
+          privacy: config.privacy,
+          onLog: config.onLog,
+        })
+      : undefined;
     bot.on("callback_query:data", async (ctx) => {
       if (await timerCancelCallbackQueryHandler?.(ctx)) return;
+      if (await affinityCgCallbackQueryHandler?.(ctx)) return;
       if (await adminActionCallbackQueryHandler(ctx)) return;
       await callbackQueryHandler(ctx);
     });
@@ -1017,6 +1025,7 @@ export function buildUpdateErrorMessage(updateId: number, error: unknown): strin
   return `${base}\nCause: ${codeTag}${cause.message ?? ""}${detailSuffix}`.trimEnd();
 }
 
+export { PixAIClient } from "./tools/pixai.js";
 export { WrapperContext, type BotContext } from "./context.js";
 export {
   buildPromptBundle,

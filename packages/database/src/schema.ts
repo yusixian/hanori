@@ -2,6 +2,7 @@ import type { PromptSnapshot, PromptPreviewSnapshot } from "@cos-tool-bot/shared
 import type {
   AffinityAnchorKind,
   AffinityAnchorOrigin,
+  AffinityCgStatus,
   AffinityEventOrigin,
   AffinityTransientState,
   AiConfigStored,
@@ -1926,6 +1927,7 @@ export const userAffinities = pgTable(
     telegramId: bigint("telegram_id", { mode: "number" }).notNull(),
     scopeChatId: bigint("scope_chat_id", { mode: "number" }),
     score: integer("score").notNull().default(0),
+    overflowPoints: integer("overflow_points").notNull().default(0),
     baseFloor: integer("base_floor"),
     isLocked: boolean("is_locked").notNull().default(false),
     decayExempt: boolean("decay_exempt").notNull().default(false),
@@ -2022,6 +2024,42 @@ export const affinityEvents = pgTable(
     check(
       "affinity_events_origin_check",
       sql`${t.origin} in ('consolidator', 'manual', 'decay', 'soothe', 'system')`,
+    ),
+  ],
+);
+
+export const affinityCgs = pgTable(
+  "affinity_cgs",
+  {
+    id: serial("id").primaryKey(),
+    affinityId: integer("affinity_id")
+      .notNull()
+      .references(() => userAffinities.id, { onDelete: "cascade" }),
+    botId: uuid("bot_id")
+      .notNull()
+      .references(() => bots.id, { onDelete: "cascade" }),
+    telegramId: bigint("telegram_id", { mode: "number" }).notNull(),
+    milestoneKey: text("milestone_key").notNull(),
+    status: text("status").$type<AffinityCgStatus>().notNull().default("unlocked"),
+    telegramFileId: text("telegram_file_id"),
+    imagePath: text("image_path"),
+    caption: text("caption"),
+    promptSummary: text("prompt_summary"),
+    errorMessage: text("error_message"),
+    unlockedAt: timestamp("unlocked_at").defaultNow().notNull(),
+    generatedAt: timestamp("generated_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (t) => [
+    uniqueIndex("affinity_cgs_affinity_milestone_idx").on(t.affinityId, t.milestoneKey),
+    index("affinity_cgs_bot_user_idx").on(t.botId, t.telegramId),
+    check(
+      "affinity_cgs_status_check",
+      sql`${t.status} in ('unlocked', 'generating', 'ready', 'failed')`,
     ),
   ],
 );

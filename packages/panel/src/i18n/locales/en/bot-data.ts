@@ -272,6 +272,11 @@ export const botData = {
       "History scan finished: {{bootstrapped}} initialized, {{skipped}} skipped, {{failed}} failed.",
     bootstrapFailed: "Could not bootstrap affinity from memories.",
     bootstrapNoHistory: "No existing profile notes or memories found for this user yet.",
+    cgsTitle: "Commemorative CG Gallery",
+    overflowPointsBadge: "Overflow: {{points}} pts",
+    airdropCg: "Airdrop unlock",
+    resetCg: "Reset",
+    noCgs: "No commemorative CGs unlocked yet.",
   },
   generationLibrary: {
     eyebrow: "Generation materials",

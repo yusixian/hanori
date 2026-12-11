@@ -367,6 +367,23 @@ export const aiConfigSchema = z
             maxNegativePerTurn: z.number().int().min(0).max(15),
           })
           .optional(),
+        cg: z
+          .object({
+            enabled: z.boolean(),
+            autoGenerate: z.boolean(),
+            botCharacterId: z.number().int().positive().nullable().optional(),
+            botAppearancePrompt: z.string().trim().max(1000).optional(),
+            overflowStep: z.number().int().min(5).max(100),
+            maxOverflowCgs: z.number().int().min(1).max(20),
+            overflowPrivateOnly: z.boolean(),
+            stagePrompts: z.object({
+              close_50: z.string().trim().max(600),
+              bonded_80: z.string().trim().max(600),
+              max_100: z.string().trim().max(600),
+              overflow: z.string().trim().max(600),
+            }),
+          })
+          .optional(),
         tiers: z
           .object({
             guarded: z

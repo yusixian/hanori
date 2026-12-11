@@ -554,6 +554,13 @@
       "when": 1796996929053,
       "tag": "0078_ambiguous_machine_man",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1797016654620,
+      "tag": "0079_daffy_loki",
+      "breakpoints": true
     }
   ]
 }

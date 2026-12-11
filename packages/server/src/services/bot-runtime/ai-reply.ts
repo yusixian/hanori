@@ -32,7 +32,9 @@ import type {
   ChatAiSelectionRuntimeSnapshot,
 } from "../chat-ai-selection-runtime-registry.js";
 import type { DbLogger } from "../db-logger.js";
+import path from "node:path";
 import { AffinityAiService } from "../affinity-ai-service.js";
+import { AffinityCgService } from "../affinity-cg-service.js";
 import { AffinityStore } from "../affinity-store.js";
 import { createBotEmbeddingService, type EmbeddingService } from "../embedding-service.js";
 import { createConversationRuntime, resolveCompressionProvider } from "./conversation.js";
@@ -139,6 +141,12 @@ export async function assembleAiReply(
       undefined,
       services.db,
     );
+    const affinityCg = new AffinityCgService(
+      services.db,
+      affinityStore,
+      path.resolve("data"),
+      services.logger,
+    );
     affinity = {
       getPromptContext: (params) =>
         affinityStore.getPromptContext({
@@ -182,6 +190,27 @@ export async function assembleAiReply(
           privacyMode: params.privacyMode,
           forceRefresh: params.forceRefresh,
         }),
+      listAffinityCgs: (params) =>
+        affinityCg.listForUser({
+          botId,
+          aiRuntime,
+          telegramId: params.telegramId,
+          chatId: params.chatId,
+          privacyMode: params.privacyMode,
+        }),
+      generateAffinityCg: (params) =>
+        affinityCg.generateForUser({
+          botId,
+          aiRuntime,
+          telegramId: params.telegramId,
+          displayName: params.displayName,
+          chatId: params.chatId,
+          isPrivate: params.isPrivate,
+          privacyMode: params.privacyMode,
+          milestoneKey: params.milestoneKey,
+        }),
+      saveAffinityCgTelegramFileId: (cgId, telegramFileId) =>
+        affinityStore.saveCgTelegramFileId(cgId, telegramFileId),
     };
   }
 

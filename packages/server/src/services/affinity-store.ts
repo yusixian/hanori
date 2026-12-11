@@ -1,6 +1,7 @@
 import type { Database } from "@cos-tool-bot/database";
 import {
   affinityAnchors,
+  affinityCgs,
   affinityEvents,
   userAffinities,
   userPrivacySettings,
@@ -9,6 +10,7 @@ import type {
   AffinityAnchorKind,
   AffinityAnchorOrigin,
   AffinityAnchorRecord,
+  AffinityCgRecord,
   AffinityConfig,
   AffinityEventRecord,
   AffinityPromptContext,
@@ -33,6 +35,60 @@ import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 type AffinityRow = typeof userAffinities.$inferSelect;
 type AnchorRow = typeof affinityAnchors.$inferSelect;
 type EventRow = typeof affinityEvents.$inferSelect;
+type CgRow = typeof affinityCgs.$inferSelect;
+
+function serializeCg(row: CgRow): AffinityCgRecord {
+  return {
+    id: row.id,
+    affinityId: row.affinityId,
+    botId: row.botId,
+    telegramId: row.telegramId,
+    milestoneKey: row.milestoneKey,
+    status: row.status,
+    telegramFileId: row.telegramFileId ?? null,
+    imagePath: row.imagePath ?? null,
+    caption: row.caption ?? null,
+    promptSummary: row.promptSummary ?? null,
+    errorMessage: row.errorMessage ?? null,
+    unlockedAt: row.unlockedAt.toISOString(),
+    generatedAt: row.generatedAt ? row.generatedAt.toISOString() : null,
+  };
+}
+
+const MILESTONE_ORDER: Record<string, number> = {
+  close_50: 1,
+  bonded_80: 2,
+  max_100: 3,
+};
+
+function compareMilestoneKeys(a: string, b: string): number {
+  const oa = MILESTONE_ORDER[a];
+  const ob = MILESTONE_ORDER[b];
+  if (oa !== undefined && ob !== undefined) return oa - ob;
+  if (oa !== undefined) return -1;
+  if (ob !== undefined) return 1;
+  const na = Number(/^overflow_(\d+)$/.exec(a)?.[1] ?? 999);
+  const nb = Number(/^overflow_(\d+)$/.exec(b)?.[1] ?? 999);
+  return na - nb || a.localeCompare(b);
+}
+
+function eligibleMilestonesFor(
+  score: number,
+  overflowPoints: number,
+  config: AffinityConfig,
+): string[] {
+  const keys: string[] = [];
+  if (score >= 50) keys.push("close_50");
+  if (score >= 80) keys.push("bonded_80");
+  if (score >= 100) keys.push("max_100");
+  const step = Math.max(1, config.cg?.overflowStep ?? 20);
+  const maxOverflow = Math.max(0, config.cg?.maxOverflowCgs ?? 5);
+  const unlockedOverflows = Math.min(maxOverflow, Math.floor(Math.max(0, overflowPoints) / step));
+  for (let i = 1; i <= unlockedOverflows; i++) {
+    keys.push(`overflow_${i}`);
+  }
+  return keys;
+}
 
 export interface ConsolidatorAffinityUpdateInput {
   telegramId: number;
@@ -142,6 +198,7 @@ function serializeRecord(
     telegramId: row.telegramId,
     scopeChatId: row.scopeChatId ?? null,
     score: row.score,
+    overflowPoints: row.overflowPoints ?? 0,
     tier: resolveAffinityTier(row.score, config.tiers),
     baseFloor: row.baseFloor ?? null,
     isLocked: row.isLocked,
@@ -593,9 +650,11 @@ export class AffinityStore {
     applied: boolean;
     effectiveDelta: number;
     scoreAfter: number;
+    overflowPointsAfter: number;
     tier: ReturnType<typeof resolveAffinityTier>;
     tierUpgraded: boolean;
     enteredSulking: boolean;
+    unlockedMilestones: string[];
   }> {
     const config = resolveAffinityConfig(params.configInput);
     const realtime = config.realtime!;
@@ -609,9 +668,11 @@ export class AffinityStore {
         applied: false,
         effectiveDelta: 0,
         scoreAfter: row.score,
+        overflowPointsAfter: row.overflowPoints,
         tier: currentTier,
         tierUpgraded: false,
         enteredSulking: false,
+        unlockedMilestones: [],
       };
     }
 
@@ -681,14 +742,31 @@ export class AffinityStore {
     const afterTier = resolveAffinityTier(nextScore, config.tiers);
     const tierUpgraded = compareAffinityTiers(afterTier.key, currentTier.key) > 0;
 
-    if (effectiveDelta === 0 && !shouldSulk) {
+    // Accumulate hidden overflow points when already at score 100 and CG feature is enabled.
+    let overflowDelta = 0;
+    if (
+      config.cg?.enabled &&
+      row.score === 100 &&
+      requested > 0 &&
+      effectiveDelta === 0 &&
+      !row.isLocked
+    ) {
+      const gainedToday = recentPositive[0]?.total ?? 0;
+      const dailyRemaining = Math.max(0, config.limits.maxPositivePerDay - gainedToday);
+      overflowDelta = Math.min(requested, realtime.maxPositivePerTurn, dailyRemaining);
+    }
+    const nextOverflowPoints = row.overflowPoints + overflowDelta;
+
+    if (effectiveDelta === 0 && overflowDelta === 0 && !shouldSulk) {
       return {
         applied: false,
         effectiveDelta: 0,
         scoreAfter: row.score,
+        overflowPointsAfter: row.overflowPoints,
         tier: currentTier,
         tierUpgraded: false,
         enteredSulking: false,
+        unlockedMilestones: [],
       };
     }
 
@@ -696,6 +774,7 @@ export class AffinityStore {
       .update(userAffinities)
       .set({
         score: nextScore,
+        overflowPoints: nextOverflowPoints,
         transientState: shouldSulk ? "sulking" : currentState.transientState,
         sulkingReason: shouldSulk
           ? params.sulkingReason?.trim().slice(0, 160) || params.reason.slice(0, 160)
@@ -713,24 +792,40 @@ export class AffinityStore {
       telegramId: params.telegramId,
       scopeChatId,
       origin: "system",
-      delta: effectiveDelta,
+      delta: effectiveDelta !== 0 ? effectiveDelta : overflowDelta,
       requestedDelta: Math.trunc(params.requestedDelta),
       scoreBefore: row.score,
       scoreAfter: nextScore,
-      stateTransition: shouldSulk ? "normal->sulking" : null,
-      reason: params.reason.trim().slice(0, 300) || "实时互动好感度变化",
+      stateTransition: shouldSulk ? "normal->sulking" : overflowDelta > 0 ? "overflow" : null,
+      reason:
+        overflowDelta > 0
+          ? `心意溢出 +${overflowDelta}：${params.reason.trim().slice(0, 260) || "满级后持续互动"}`
+          : params.reason.trim().slice(0, 300) || "实时互动好感度变化",
       sourceChatId: params.chatId,
       sourceMessageIds: [],
       operatorNote: "realtime",
     });
 
+    const unlockedMilestones = config.cg?.enabled
+      ? await this.ensureMilestoneCgsUnlocked(
+          row.id,
+          params.botId,
+          params.telegramId,
+          nextScore,
+          nextOverflowPoints,
+          config,
+        )
+      : [];
+
     return {
       applied: true,
-      effectiveDelta,
+      effectiveDelta: effectiveDelta !== 0 ? effectiveDelta : overflowDelta,
       scoreAfter: nextScore,
+      overflowPointsAfter: nextOverflowPoints,
       tier: afterTier,
       tierUpgraded,
       enteredSulking: shouldSulk,
+      unlockedMilestones,
     };
   }
 
@@ -1216,6 +1311,208 @@ export class AffinityStore {
       scoreAfter: nextScore,
       record: serializeRecord(updated ?? { ...row, score: nextScore }, anchors, config, now),
     };
+  }
+
+  async ensureMilestoneCgsUnlocked(
+    affinityId: number,
+    botId: string,
+    telegramId: number,
+    score: number,
+    overflowPoints: number,
+    config: AffinityConfig,
+  ): Promise<string[]> {
+    const eligible = eligibleMilestonesFor(score, overflowPoints, config);
+    if (eligible.length === 0) return [];
+    const existing = await this.db
+      .select({ milestoneKey: affinityCgs.milestoneKey })
+      .from(affinityCgs)
+      .where(eq(affinityCgs.affinityId, affinityId));
+    const existingSet = new Set(existing.map((r) => r.milestoneKey));
+    const newlyUnlocked: string[] = [];
+    for (const key of eligible) {
+      if (existingSet.has(key)) continue;
+      const inserted = await this.db
+        .insert(affinityCgs)
+        .values({
+          affinityId,
+          botId,
+          telegramId,
+          milestoneKey: key,
+          status: "unlocked",
+        })
+        .onConflictDoNothing()
+        .returning({ milestoneKey: affinityCgs.milestoneKey });
+      if (inserted[0]) newlyUnlocked.push(inserted[0].milestoneKey);
+    }
+    return newlyUnlocked;
+  }
+
+  async syncAndListCgs(params: {
+    botId: string;
+    telegramId: number;
+    scopeChatId?: number | null;
+    configInput?: Partial<AffinityConfig> | null;
+  }): Promise<{ record: UserAffinityRecord; cgs: AffinityCgRecord[] }> {
+    const config = resolveAffinityConfig(params.configInput);
+    const scopeChatId = params.scopeChatId ?? null;
+    const row = await this.ensureRow(params.botId, params.telegramId, scopeChatId);
+    if (config.cg?.enabled) {
+      await this.ensureMilestoneCgsUnlocked(
+        row.id,
+        params.botId,
+        params.telegramId,
+        row.score,
+        row.overflowPoints,
+        config,
+      );
+    }
+    const [anchors, cgRows] = await Promise.all([
+      this.listAnchorsForAffinity(row.id),
+      this.db.select().from(affinityCgs).where(eq(affinityCgs.affinityId, row.id)),
+    ]);
+    const cgs = cgRows
+      .map(serializeCg)
+      .sort((a, b) => compareMilestoneKeys(a.milestoneKey, b.milestoneKey));
+    return {
+      record: serializeRecord(row, anchors, config, this.now()),
+      cgs,
+    };
+  }
+
+  async unlockCgManually(params: {
+    botId: string;
+    telegramId: number;
+    scopeChatId?: number | null;
+    milestoneKey: string;
+  }): Promise<AffinityCgRecord> {
+    const row = await this.ensureRow(params.botId, params.telegramId, params.scopeChatId ?? null);
+    await this.db
+      .insert(affinityCgs)
+      .values({
+        affinityId: row.id,
+        botId: params.botId,
+        telegramId: params.telegramId,
+        milestoneKey: params.milestoneKey,
+        status: "unlocked",
+      })
+      .onConflictDoNothing();
+    const [cg] = await this.db
+      .select()
+      .from(affinityCgs)
+      .where(
+        and(eq(affinityCgs.affinityId, row.id), eq(affinityCgs.milestoneKey, params.milestoneKey)),
+      )
+      .limit(1);
+    if (!cg) throw new Error("Failed to unlock affinity CG");
+    return serializeCg(cg);
+  }
+
+  async resetCgForRegeneration(params: {
+    botId: string;
+    telegramId: number;
+    scopeChatId?: number | null;
+    milestoneKey: string;
+  }): Promise<AffinityCgRecord | null> {
+    const row = await this.findRow(params.botId, params.telegramId, params.scopeChatId ?? null);
+    if (!row) return null;
+    const [updated] = await this.db
+      .update(affinityCgs)
+      .set({
+        status: "unlocked",
+        telegramFileId: null,
+        imagePath: null,
+        caption: null,
+        promptSummary: null,
+        errorMessage: null,
+        generatedAt: null,
+        updatedAt: this.now(),
+      })
+      .where(
+        and(eq(affinityCgs.affinityId, row.id), eq(affinityCgs.milestoneKey, params.milestoneKey)),
+      )
+      .returning();
+    return updated ? serializeCg(updated) : null;
+  }
+
+  async getCgByMilestone(
+    affinityId: number,
+    milestoneKey: string,
+  ): Promise<AffinityCgRecord | null> {
+    const [row] = await this.db
+      .select()
+      .from(affinityCgs)
+      .where(
+        and(eq(affinityCgs.affinityId, affinityId), eq(affinityCgs.milestoneKey, milestoneKey)),
+      )
+      .limit(1);
+    return row ? serializeCg(row) : null;
+  }
+
+  async getCgById(botId: string, cgId: number): Promise<AffinityCgRecord | null> {
+    const [row] = await this.db
+      .select()
+      .from(affinityCgs)
+      .where(and(eq(affinityCgs.botId, botId), eq(affinityCgs.id, cgId)))
+      .limit(1);
+    return row ? serializeCg(row) : null;
+  }
+
+  async claimCgForGeneration(cgId: number): Promise<AffinityCgRecord | null> {
+    const [updated] = await this.db
+      .update(affinityCgs)
+      .set({
+        status: "generating",
+        errorMessage: null,
+        updatedAt: this.now(),
+      })
+      .where(and(eq(affinityCgs.id, cgId), inArray(affinityCgs.status, ["unlocked", "failed"])))
+      .returning();
+    return updated ? serializeCg(updated) : null;
+  }
+
+  async completeCgGeneration(params: {
+    cgId: number;
+    imagePath: string;
+    caption: string;
+    promptSummary: string;
+  }): Promise<AffinityCgRecord> {
+    const now = this.now();
+    const [updated] = await this.db
+      .update(affinityCgs)
+      .set({
+        status: "ready",
+        imagePath: params.imagePath,
+        caption: params.caption,
+        promptSummary: params.promptSummary,
+        errorMessage: null,
+        generatedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(affinityCgs.id, params.cgId))
+      .returning();
+    if (!updated) throw new Error("Failed to complete affinity CG generation");
+    return serializeCg(updated);
+  }
+
+  async failCgGeneration(cgId: number, errorMessage: string): Promise<void> {
+    await this.db
+      .update(affinityCgs)
+      .set({
+        status: "failed",
+        errorMessage: errorMessage.slice(0, 500),
+        updatedAt: this.now(),
+      })
+      .where(eq(affinityCgs.id, cgId));
+  }
+
+  async saveCgTelegramFileId(cgId: number, telegramFileId: string): Promise<void> {
+    await this.db
+      .update(affinityCgs)
+      .set({
+        telegramFileId,
+        updatedAt: this.now(),
+      })
+      .where(eq(affinityCgs.id, cgId));
   }
 
   async runDecayForBot(
