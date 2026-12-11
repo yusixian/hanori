@@ -260,25 +260,52 @@ function BotProfilesContent({ botId }: { botId: string | undefined }) {
     if (!botId || bootstrappingAffinity) return;
     setBootstrappingAffinity(true);
     setBootstrapFeedback(null);
+    let totalBootstrapped = 0;
+    let totalFailed = 0;
+    let lastSkipped = 0;
+    const maxRounds = 12;
+
     try {
-      const res = await client.api.bots[":botId"].affinities.bootstrap.$post({
-        param: { botId },
-        json: { limit: 30 },
-      });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        setBootstrapFeedback({
-          type: "error",
-          text: t("affinity.bootstrapFailed"),
+      for (let round = 0; round < maxRounds; round++) {
+        const res = await client.api.bots[":botId"].affinities.bootstrap.$post({
+          param: { botId },
+          json: { limit: 5 },
         });
-        return;
+        const json = await res.json();
+        if (!res.ok || !json.ok) {
+          setBootstrapFeedback({
+            type: "error",
+            text: t("affinity.bootstrapFailed"),
+          });
+          return;
+        }
+        const { bootstrapped, skipped, failed, remaining, processed } = json.data;
+        totalBootstrapped += bootstrapped;
+        totalFailed += failed;
+        lastSkipped = skipped;
+        setRefresh((value) => value + 1);
+
+        if (remaining > 0 && processed > 0 && bootstrapped > 0) {
+          setBootstrapFeedback({
+            type: "success",
+            text: t("affinity.bootstrapProgress", {
+              bootstrapped: totalBootstrapped,
+              remaining,
+            }),
+          });
+          continue;
+        }
+        break;
       }
-      const { bootstrapped, skipped, failed } = json.data;
+
       setBootstrapFeedback({
         type: "success",
-        text: t("affinity.bootstrapDone", { bootstrapped, skipped, failed }),
+        text: t("affinity.bootstrapDone", {
+          bootstrapped: totalBootstrapped,
+          skipped: lastSkipped,
+          failed: totalFailed,
+        }),
       });
-      setRefresh((value) => value + 1);
     } catch {
       setBootstrapFeedback({
         type: "error",

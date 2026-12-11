@@ -266,6 +266,8 @@ export const botData = {
     bootstrapFromHistory: "Bootstrap affinity from memories",
     bootstrapping: "Scanning memories…",
     bootstrapSingle: "Estimate from memories",
+    bootstrapProgress:
+      "Scanning memories… {{bootstrapped}} initialized so far, {{remaining}} remaining.",
     bootstrapDone:
       "History scan finished: {{bootstrapped}} initialized, {{skipped}} skipped, {{failed}} failed.",
     bootstrapFailed: "Could not bootstrap affinity from memories.",

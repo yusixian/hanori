@@ -2,7 +2,13 @@ import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createModelFetch } from "@cos-tool-bot/bot";
 import type { Database } from "@cos-tool-bot/database";
-import { botMemories, peopleProfiles, userPrivacySettings } from "@cos-tool-bot/database";
+import {
+  affinityEvents,
+  botMemories,
+  peopleProfiles,
+  userAffinities,
+  userPrivacySettings,
+} from "@cos-tool-bot/database";
 import type {
   AffinityAnchorKind,
   AffinityCardResult,
@@ -36,11 +42,26 @@ export interface AffinityBootstrapUserResult {
 
 export interface AffinityBootstrapBatchResult {
   totalCandidates: number;
+  remaining: number;
   processed: number;
   bootstrapped: number;
   skipped: number;
   failed: number;
   results: AffinityBootstrapUserResult[];
+}
+
+function parseJsonObject(raw: string): Record<string, unknown> {
+  const cleaned = raw.replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
+  try {
+    return JSON.parse(cleaned) as Record<string, unknown>;
+  } catch {
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+    }
+    throw new Error("Model did not return valid JSON");
+  }
 }
 
 const TIER_EMOJI: Record<AffinityTierKey, string> = {
@@ -678,7 +699,7 @@ export class AffinityAiService {
 
       const { text: raw } = await generateText({
         model,
-        maxOutputTokens: 512,
+        maxOutputTokens: 1536,
         abortSignal: AbortSignal.timeout(BOOTSTRAP_TIMEOUT_MS),
         prompt: [
           "你是好感度初始化评估员。请根据 Bot 对这位群友的历史档案与长期记忆，为 TA 评估一个合理的初始好感度分值（-15 到 65 之间）与 1~2 条心意锚点。",
@@ -698,7 +719,7 @@ export class AffinityAiService {
           .join("\n"),
       });
 
-      const parsed = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "").trim()) as {
+      const parsed = parseJsonObject(raw) as {
         score?: number;
         reason?: string;
         anchors?: Array<{ kind?: string; content?: string }>;
@@ -777,6 +798,7 @@ export class AffinityAiService {
     if (!this.db) {
       return {
         totalCandidates: 0,
+        remaining: 0,
         processed: 0,
         bootstrapped: 0,
         skipped: 0,
@@ -784,43 +806,63 @@ export class AffinityAiService {
         results: [],
       };
     }
-    const maxCount = Math.max(1, Math.min(50, params.limit ?? 30));
+    const maxCount = Math.max(1, Math.min(10, params.limit ?? 5));
 
-    const [profileRows, memoryRows, privacyOffRows] = await Promise.all([
-      this.db
-        .select({
-          telegramId: peopleProfiles.telegramId,
-          displayName: peopleProfiles.displayName,
-          firstName: peopleProfiles.firstName,
-          username: peopleProfiles.username,
-          relationship: peopleProfiles.relationship,
-          traits: peopleProfiles.traits,
-          interests: peopleProfiles.interests,
-          notes: peopleProfiles.notes,
-        })
-        .from(peopleProfiles)
-        .where(eq(peopleProfiles.botId, params.botId)),
-      this.db
-        .selectDistinct({ telegramId: botMemories.telegramId })
-        .from(botMemories)
-        .where(
-          and(
-            eq(botMemories.botId, params.botId),
-            eq(botMemories.isActive, true),
-            isNotNull(botMemories.telegramId),
+    const [profileRows, memoryRows, privacyOffRows, existingAffinities, existingEventRows] =
+      await Promise.all([
+        this.db
+          .select({
+            telegramId: peopleProfiles.telegramId,
+            displayName: peopleProfiles.displayName,
+            firstName: peopleProfiles.firstName,
+            username: peopleProfiles.username,
+            relationship: peopleProfiles.relationship,
+            traits: peopleProfiles.traits,
+            interests: peopleProfiles.interests,
+            notes: peopleProfiles.notes,
+          })
+          .from(peopleProfiles)
+          .where(eq(peopleProfiles.botId, params.botId)),
+        this.db
+          .selectDistinct({ telegramId: botMemories.telegramId })
+          .from(botMemories)
+          .where(
+            and(
+              eq(botMemories.botId, params.botId),
+              eq(botMemories.isActive, true),
+              isNotNull(botMemories.telegramId),
+            ),
           ),
-        ),
-      this.db
-        .select({ userId: userPrivacySettings.userId })
-        .from(userPrivacySettings)
-        .where(
-          and(eq(userPrivacySettings.botId, params.botId), eq(userPrivacySettings.mode, "off")),
-        ),
-    ]);
+        this.db
+          .select({ userId: userPrivacySettings.userId })
+          .from(userPrivacySettings)
+          .where(
+            and(eq(userPrivacySettings.botId, params.botId), eq(userPrivacySettings.mode, "off")),
+          ),
+        this.db
+          .select({
+            id: userAffinities.id,
+            telegramId: userAffinities.telegramId,
+            score: userAffinities.score,
+            isLocked: userAffinities.isLocked,
+          })
+          .from(userAffinities)
+          .where(and(eq(userAffinities.botId, params.botId), isNull(userAffinities.scopeChatId))),
+        this.db
+          .selectDistinct({ telegramId: affinityEvents.telegramId })
+          .from(affinityEvents)
+          .where(and(eq(affinityEvents.botId, params.botId), isNull(affinityEvents.scopeChatId))),
+      ]);
 
     const privacyOffSet = new Set(privacyOffRows.map((r) => r.userId));
-    const candidateNames = new Map<number, string>();
+    const initializedSet = new Set<number>(existingEventRows.map((r) => r.telegramId));
+    for (const row of existingAffinities) {
+      if (row.isLocked || row.score !== 0) {
+        initializedSet.add(row.telegramId);
+      }
+    }
 
+    const candidateNames = new Map<number, string>();
     for (const p of profileRows) {
       if (privacyOffSet.has(p.telegramId)) continue;
       const hasProfileHistory = Boolean(
@@ -851,23 +893,29 @@ export class AffinityAiService {
     }
 
     const allCandidates = [...candidateNames.entries()];
-    const results: AffinityBootstrapUserResult[] = [];
-    let processed = 0;
-    let bootstrapped = 0;
-    let skipped = 0;
-    let failed = 0;
+    const eligible = allCandidates.filter(([telegramId]) => !initializedSet.has(telegramId));
+    const skippedAlready = allCandidates.length - eligible.length;
+    const batch = eligible.slice(0, maxCount);
 
-    for (const [telegramId, displayName] of allCandidates) {
-      if (bootstrapped + failed >= maxCount) break;
-      const res = await this.bootstrapUserFromHistory({
-        botId: params.botId,
-        aiRuntime: params.aiRuntime,
-        telegramId,
-        displayName,
-        scopeChatId: null,
-        force: false,
-      });
-      processed++;
+    // Run the small batch in parallel so each HTTP call finishes in a few seconds instead of timing out.
+    const batchResults = await Promise.all(
+      batch.map(([telegramId, displayName]) =>
+        this.bootstrapUserFromHistory({
+          botId: params.botId,
+          aiRuntime: params.aiRuntime,
+          telegramId,
+          displayName,
+          scopeChatId: null,
+          force: false,
+        }),
+      ),
+    );
+
+    let bootstrapped = 0;
+    let skipped = skippedAlready;
+    let failed = 0;
+    const results: AffinityBootstrapUserResult[] = [];
+    for (const res of batchResults) {
       if (res.status === "bootstrapped") {
         bootstrapped++;
         results.push(res);
@@ -881,7 +929,8 @@ export class AffinityAiService {
 
     return {
       totalCandidates: allCandidates.length,
-      processed,
+      remaining: Math.max(0, eligible.length - batch.length),
+      processed: batch.length,
       bootstrapped,
       skipped,
       failed,

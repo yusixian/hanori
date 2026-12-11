@@ -266,6 +266,7 @@ export const botData = {
     bootstrapFromHistory: "从历史记忆补扫好感度",
     bootstrapping: "正在扫描历史记忆…",
     bootstrapSingle: "按记忆初评",
+    bootstrapProgress: "正在补扫历史记忆：已初始化 {{bootstrapped}} 人，剩余 {{remaining}} 人…",
     bootstrapDone:
       "历史记忆初评完成：初始化 {{bootstrapped}} 人，跳过 {{skipped}} 人，失败 {{failed}} 人。",
     bootstrapFailed: "从历史记忆补扫好感度失败，请确认 Bot 已配置可用 AI 模型。",
