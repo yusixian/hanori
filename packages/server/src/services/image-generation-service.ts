@@ -1426,6 +1426,60 @@ export class ImageGenerationService implements ImageGenerationPort {
       });
   }
 
+  /**
+   * Renders a single internal image (e.g., Affinity commemorative CG) using the first
+   * connected MCP image backend (preferring PixAI MCP for anime illustrations).
+   * Returns null if no MCP image backend is currently connected so callers can fall back.
+   */
+  async renderInternalImage(input: {
+    botId: string;
+    prompt: string;
+  }): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
+    const candidates = (["mcp_pixai", "mcp_openai", "mcp_gemini"] as const).filter(
+      (provider) => provider === "mcp_pixai" || Boolean(this.backends[provider]?.endpoint),
+    );
+    let lastError: unknown;
+    for (const provider of candidates) {
+      const backend = this.backend(provider);
+      try {
+        const prepared = await backend.adapter.prepareGeneration({ prompt: input.prompt });
+        const operation = await backend.adapter.startGeneration(prepared.planId, randomUUID());
+        const deadline = Date.now() + 4 * 60_000;
+        let state = normalizeImageOperationState(operation);
+        while (state !== "succeeded" && Date.now() < deadline) {
+          if (state === "failed" || state === "cancelled" || state === "attention_required") {
+            throw new Error(`Image provider ${provider} ended with state: ${state}`);
+          }
+          const polled = await backend.adapter.waitForGeneration(operation.operationId, 15_000);
+          state = normalizeImageOperationState(polled);
+        }
+        if (state !== "succeeded") {
+          throw new Error(`Image provider ${provider} timed out`);
+        }
+        const result = await backend.adapter.getGenerationResult(operation.operationId);
+        const artifacts: PixaiMcpArtifactData[] = result.images.map((image) =>
+          backend.artifacts.readInline(image),
+        );
+        for (const link of result.resourceLinks) {
+          artifacts.push(await backend.artifacts.download(link));
+        }
+        const first = dedupeArtifacts(artifacts)[0];
+        if (!first) throw new Error(`Image provider ${provider} returned no image`);
+        return { bytes: new Uint8Array(first.bytes), mimeType: first.mimeType };
+      } catch (error) {
+        lastError = error;
+        this.logger.warn(
+          { error, provider, botId: input.botId },
+          "Internal MCP image render failed; trying next backend",
+        );
+      }
+    }
+    if (lastError && candidates.length > 0) {
+      this.logger.debug({ error: lastError, botId: input.botId }, "No MCP backend produced image");
+    }
+    return null;
+  }
+
   private async advance(id: string): Promise<void> {
     if (this.advancing.has(id)) {
       // A cancellation or recovery wake-up must survive an in-flight provider wait.

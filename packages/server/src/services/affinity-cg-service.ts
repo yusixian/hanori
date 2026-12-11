@@ -72,6 +72,13 @@ function mimeFromPath(filePath: string): string {
   return "image/jpeg";
 }
 
+export interface InternalImageRenderer {
+  renderInternalImage(input: {
+    botId: string;
+    prompt: string;
+  }): Promise<{ bytes: Uint8Array; mimeType: string } | null>;
+}
+
 export class AffinityCgService {
   private readonly generalBackend: BotConfiguredGeneralImageBackend;
 
@@ -80,6 +87,7 @@ export class AffinityCgService {
     private readonly store: AffinityStore,
     private readonly dataDir: string,
     private readonly logger?: Logger,
+    private readonly internalRenderer?: InternalImageRenderer,
   ) {
     this.generalBackend = new BotConfiguredGeneralImageBackend(db);
   }
@@ -208,9 +216,9 @@ export class AffinityCgService {
 
     try {
       const imageConfig = aiConfig.webToolsConfig?.imageGeneration;
-      if (!imageConfig) {
+      if (!imageConfig && !this.internalRenderer) {
         throw new Error(
-          "未配置生图后端（请在 AI 设置 -> 联网工具 -> 图片生成 中配置 PixAI 或 OpenAI）",
+          "未配置生图后端（请先在「图片生成」中连接 PixAI MCP，或在「AI 设置 → 联网工具 → 图片生成」中配置 PixAI / OpenAI）",
         );
       }
 
@@ -367,14 +375,14 @@ export class AffinityCgService {
         caption = `${caption}\n\n💡 小提示：在后台档案里绑定你的个人代表形象（OC）后，下次里程碑就能解锁我们的双人合照版 CG 啦～`;
       }
 
-      // 3. Render image via configured backend (PixAI or OpenAI-compatible)
-      let imageBytes: Uint8Array;
-      let mimeType: string;
-      if (imageConfig.provider === "pixai") {
-        const apiKey = imageConfig.apiKey?.trim();
-        if (!apiKey) throw new Error("PixAI API Key 未配置");
+      // 3. Render image: prefer direct PixAI (if API key configured) or connected MCP image
+      // backend (PixAI MCP / OpenAI MCP / Gemini MCP), then OpenAI-compatible general backend.
+      let imageBytes: Uint8Array | undefined;
+      let mimeType: string | undefined;
+
+      if (imageConfig?.provider === "pixai" && imageConfig.apiKey?.trim()) {
         const pixaiCfg = imageConfig.pixaiConfig;
-        const client = new PixAIClient(apiKey, pixaiCfg?.apiMode ?? "graphql");
+        const client = new PixAIClient(imageConfig.apiKey.trim(), pixaiCfg?.apiMode ?? "graphql");
         const systemPrefix = pixaiCfg?.systemImagePrompt?.trim();
         const fullPrompt = systemPrefix ? `${systemPrefix}, ${prompt}` : prompt;
         const task = await client.createTask({
@@ -393,7 +401,30 @@ export class AffinityCgService {
         if (!res.ok) throw new Error(`下载 PixAI 图片失败: HTTP ${res.status}`);
         imageBytes = new Uint8Array(await res.arrayBuffer());
         mimeType = res.headers.get("content-type")?.split(";", 1)[0]?.trim() || "image/png";
-      } else {
+      }
+
+      if (!imageBytes && this.internalRenderer) {
+        const rendered = await this.internalRenderer.renderInternalImage({
+          botId: params.botId,
+          prompt,
+        });
+        if (rendered) {
+          imageBytes = rendered.bytes;
+          mimeType = rendered.mimeType;
+        }
+      }
+
+      if (!imageBytes) {
+        if (!imageConfig || imageConfig.provider === "pixai") {
+          throw new Error(
+            "未找到可用的生图后端（请检查 PixAI MCP 连接状态，或在「联网工具 → 图片生成」中配置有效的 API Key）",
+          );
+        }
+        if (!imageConfig.apiKey?.trim()) {
+          throw new Error(
+            "未配置生图 API Key（如果使用 PixAI MCP，请确认 MCP 已连接；否则请在「联网工具 → 图片生成」中填写 API Key）",
+          );
+        }
         const artifacts = await this.generalBackend.create({
           botId: params.botId,
           prompt,
@@ -403,6 +434,8 @@ export class AffinityCgService {
         imageBytes = first.bytes;
         mimeType = first.mimeType;
       }
+
+      mimeType = mimeType || "image/png";
 
       // 4. Persist to disk
       const dir = path.join(this.dataDir, "affinity-cgs", params.botId);

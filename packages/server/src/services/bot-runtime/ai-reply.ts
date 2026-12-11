@@ -141,11 +141,21 @@ export async function assembleAiReply(
       undefined,
       services.db,
     );
+    const internalRenderer =
+      services.imageGenerationPort && "renderInternalImage" in services.imageGenerationPort
+        ? (services.imageGenerationPort as {
+            renderInternalImage(input: {
+              botId: string;
+              prompt: string;
+            }): Promise<{ bytes: Uint8Array; mimeType: string } | null>;
+          })
+        : undefined;
     const affinityCg = new AffinityCgService(
       services.db,
       affinityStore,
       path.resolve("data"),
       services.logger,
+      internalRenderer,
     );
     affinity = {
       getPromptContext: (params) =>

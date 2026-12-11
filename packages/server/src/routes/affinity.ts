@@ -9,7 +9,7 @@ import { Hono } from "hono";
 import type { Logger } from "pino";
 import { z } from "zod";
 import { AffinityAiService } from "../services/affinity-ai-service.js";
-import { AffinityCgService } from "../services/affinity-cg-service.js";
+import { AffinityCgService, type InternalImageRenderer } from "../services/affinity-cg-service.js";
 import { AffinityStore } from "../services/affinity-store.js";
 import { toAiConfigRuntime } from "../services/ai-config-runtime.js";
 import { tryDecrypt } from "../utils/crypto.js";
@@ -70,10 +70,21 @@ function parseTelegramId(raw: string): number | null {
   return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
-export function affinityRoutes(db: Database, encryptionKey: string, logger?: Logger) {
+export function affinityRoutes(
+  db: Database,
+  encryptionKey: string,
+  internalRenderer?: InternalImageRenderer,
+  logger?: Logger,
+) {
   const store = new AffinityStore(db);
   const affinityAi = new AffinityAiService(store, logger, undefined, db);
-  const affinityCg = new AffinityCgService(db, store, path.resolve("data"), logger);
+  const affinityCg = new AffinityCgService(
+    db,
+    store,
+    path.resolve("data"),
+    logger,
+    internalRenderer,
+  );
 
   async function loadBotConfig(botId: string) {
     const [bot] = await db
