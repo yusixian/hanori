@@ -988,6 +988,10 @@ const PG_ERROR_HINTS: Record<string, string> = {
   "08000": "数据库连接异常",
   "08003": "数据库连接不存在",
   "08006": "数据库连接中断",
+  CONNECTION_ENDED: "数据库连接已断开（通常发生在服务重启或空闲连接回收时）",
+  CONNECTION_CLOSED: "数据库连接已关闭",
+  CONNECTION_DESTROYED: "数据库连接已销毁",
+  CONNECT_TIMEOUT: "数据库连接超时",
 };
 
 function extractErrorCause(

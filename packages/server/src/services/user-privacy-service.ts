@@ -193,19 +193,26 @@ export class UserPrivacyService {
         ? (row.mode as UserPrivacyMode)
         : ("normal" as const);
     };
-    try {
-      return await queryMode();
-    } catch (error) {
-      const cause =
-        error instanceof Error ? (error.cause as Record<string, unknown> | undefined) : undefined;
-      const code = typeof cause?.code === "string" ? cause.code : "";
-      const msg = `${error instanceof Error ? error.message : String(error)} ${typeof cause?.message === "string" ? cause.message : ""}`;
-      const isTransientDb =
-        /^(57P0[123]|57014|53300|0800[036])$/.test(code) ||
-        /ECONNRESET|ETIMEDOUT|Connection terminated|connection closed/i.test(msg);
-      if (!isTransientDb) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      return await queryMode();
+    const retryDelays = [150, 400];
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await queryMode();
+      } catch (error) {
+        const cause =
+          error instanceof Error ? (error.cause as Record<string, unknown> | undefined) : undefined;
+        const code = typeof cause?.code === "string" ? cause.code : "";
+        const msg = `${error instanceof Error ? error.message : String(error)} ${typeof cause?.message === "string" ? cause.message : ""}`;
+        const isTransientDb =
+          /^(57P0[123]|57014|53300|0800[036]|CONNECTION_ENDED|CONNECTION_CLOSED|CONNECTION_DESTROYED|CONNECT_TIMEOUT)$/.test(
+            code,
+          ) ||
+          /CONNECTION_ENDED|CONNECTION_CLOSED|ECONNRESET|ETIMEDOUT|Connection terminated|connection closed/i.test(
+            msg,
+          );
+        const delayMs = retryDelays[attempt];
+        if (!isTransientDb || delayMs === undefined) throw error;
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
     }
   }
 

@@ -27,7 +27,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 export function ProfileAffinityPanel({
@@ -65,22 +65,21 @@ export function ProfileAffinityPanel({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [cgs, setCgs] = useState<AffinityCgRecord[]>([]);
   const [unlockMilestoneKey, setUnlockMilestoneKey] = useState("close_50");
+  const onSummaryChangeRef = useRef(onSummaryChange);
+  onSummaryChangeRef.current = onSummaryChange;
 
-  const syncFromRecord = useCallback(
-    (next: UserAffinityRecord) => {
-      setRecord(next);
-      setScoreInput(String(next.score));
-      setBaseFloorInput(next.baseFloor == null ? "" : String(next.baseFloor));
-      setSulkingReasonInput(next.sulkingReason ?? "");
-      onSummaryChange?.({
-        score: next.score,
-        tierLabel: next.tier.label,
-        transientState: next.transientState,
-        isLocked: next.isLocked,
-      });
-    },
-    [onSummaryChange],
-  );
+  const syncFromRecord = useCallback((next: UserAffinityRecord) => {
+    setRecord(next);
+    setScoreInput(String(next.score));
+    setBaseFloorInput(next.baseFloor == null ? "" : String(next.baseFloor));
+    setSulkingReasonInput(next.sulkingReason ?? "");
+    onSummaryChangeRef.current?.({
+      score: next.score,
+      tierLabel: next.tier.label,
+      transientState: next.transientState,
+      isLocked: next.isLocked,
+    });
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
