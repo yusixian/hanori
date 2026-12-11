@@ -177,14 +177,35 @@ export function isWebpageUrlBlocked(urlStr: string, trustedHosts: string[] = [])
 
 // --- HTML content extraction ---
 
-const MAX_CONTENT_LENGTH = 4000;
+const DEFAULT_PAGE_LIMIT = 4000;
+const MAX_PAGE_LIMIT = 8000;
+const MAX_CACHED_TEXT_LENGTH = 64_000;
+const MAX_CACHED_PAGES = 8;
 const MAX_HTML_SIZE = 2 * 1024 * 1024; // 2MB
 
-async function extractPageContent(
+interface CachedWebpage {
+  title: string;
+  text: string;
+  url: string;
+  isPlainText: boolean;
+}
+
+function isPlainTextSource(url: string, contentType: string): boolean {
+  const ct = contentType.toLowerCase();
+  if (ct.includes("text/plain") || ct.includes("text/markdown")) return true;
+  try {
+    const pathname = new URL(url).pathname.toLowerCase();
+    return pathname.endsWith(".md") || pathname.endsWith(".txt");
+  } catch {
+    return false;
+  }
+}
+
+async function fetchFullPageContent(
   url: string,
   timeoutMs?: number,
   trustedHosts: string[] = [],
-): Promise<{ title: string; content: string; url: string }> {
+): Promise<CachedWebpage> {
   if (isWebpageUrlBlocked(url, trustedHosts)) {
     throw new Error("Access to this private/internal URL is not configured");
   }
@@ -192,7 +213,7 @@ async function extractPageContent(
   const res = await fetch(url, {
     headers: {
       "User-Agent": "Mozilla/5.0 (compatible; Hanori/1.0)",
-      Accept: "text/html,application/xhtml+xml",
+      Accept: "text/html,application/xhtml+xml,text/markdown;q=0.9,text/plain;q=0.9,*/*;q=0.8",
     },
     signal: AbortSignal.timeout(timeoutMs ?? DEFAULT_TIMEOUT_CONFIG.fetchPageMs),
   });
@@ -203,23 +224,30 @@ async function extractPageContent(
     throw new Error(`Page too large: ${contentLength} bytes (max ${MAX_HTML_SIZE})`);
   }
 
-  const html = (await res.text()).slice(0, MAX_HTML_SIZE);
+  const contentType = res.headers.get("content-type") ?? "";
+  const raw = (await res.text()).slice(0, MAX_HTML_SIZE);
+
+  if (isPlainTextSource(url, contentType)) {
+    const firstHeading = raw.match(/^#\s+(.+)$/m)?.[1]?.trim();
+    const text = raw.trim().slice(0, MAX_CACHED_TEXT_LENGTH);
+    return { title: firstHeading || url, text, url, isPlainText: true };
+  }
 
   // Simple extraction: get title and main content text
-  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const titleMatch = raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const title = titleMatch ? titleMatch[1]!.trim().replace(/\s+/g, " ") : url;
 
   // Try to extract article/main content, fall back to body
   let contentHtml = "";
-  const articleMatch = html.match(/<article[^>]*>([\s\S]*?)<\/article>/i);
-  const mainMatch = html.match(/<main[^>]*>([\s\S]*?)<\/main>/i);
+  const articleMatch = raw.match(/<article[^>]*>([\s\S]*?)<\/article>/i);
+  const mainMatch = raw.match(/<main[^>]*>([\s\S]*?)<\/main>/i);
   if (articleMatch) {
     contentHtml = articleMatch[1]!;
   } else if (mainMatch) {
     contentHtml = mainMatch[1]!;
   } else {
-    const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
-    contentHtml = bodyMatch ? bodyMatch[1]! : html;
+    const bodyMatch = raw.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+    contentHtml = bodyMatch ? bodyMatch[1]! : raw;
   }
 
   // Strip tags and clean up whitespace
@@ -236,12 +264,45 @@ async function extractPageContent(
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/\s+/g, " ")
-    .trim();
+    .trim()
+    .slice(0, MAX_CACHED_TEXT_LENGTH);
 
-  const content =
-    text.length > MAX_CONTENT_LENGTH ? text.slice(0, MAX_CONTENT_LENGTH) + "..." : text;
+  return { title, text, url, isPlainText: false };
+}
 
-  return { title, content, url };
+export function sliceWebpageContent(
+  page: CachedWebpage,
+  offsetInput?: number,
+  limitInput?: number,
+): {
+  title: string;
+  content: string;
+  url: string;
+  offset: number;
+  limit: number;
+  totalLength: number;
+  truncated: boolean;
+  nextOffset: number | null;
+} {
+  const totalLength = page.text.length;
+  const offset = Math.max(0, Math.min(totalLength, Math.trunc(offsetInput ?? 0)));
+  const limit = Math.max(
+    200,
+    Math.min(MAX_PAGE_LIMIT, Math.trunc(limitInput ?? DEFAULT_PAGE_LIMIT)),
+  );
+  const end = Math.min(totalLength, offset + limit);
+  const truncated = end < totalLength;
+  const slice = page.text.slice(offset, end);
+  return {
+    title: page.title,
+    content: truncated ? `${slice}...` : slice,
+    url: page.url,
+    offset,
+    limit,
+    totalLength,
+    truncated,
+    nextOffset: truncated ? end : null,
+  };
 }
 
 // --- Tool factory ---
@@ -305,16 +366,29 @@ export function createWebTools(options: WebToolsOptions): Record<string, Tool> {
   }
 
   // Fetch webpage tool (always available when web tools enabled)
+  const pageCache = new Map<string, CachedWebpage>();
   tools.fetch_webpage = tool({
-    description: "获取网页正文内容。用于深入阅读搜索结果中的页面。内容会被截断到约 4000 字符。",
+    description:
+      "获取网页正文内容（支持 HTML 与纯文本/Markdown 直读）。支持通过 offset 和 limit 分段读取长网页（默认 4000 字符，单次上限 8000 字符）；若返回 truncated=true，可传入 nextOffset 继续读取后续内容，同轮分页会自动复用缓存。",
     inputSchema: zodToAiSchema(
       z.object({
         url: z.string().describe("要获取内容的网页 URL"),
+        offset: z.number().int().optional().describe("起始字符偏移量，默认 0"),
+        limit: z.number().int().optional().describe("本次读取最大字符数，默认 4000，上限 8000"),
       }),
     ),
-    execute: async ({ url }) => {
+    execute: async ({ url, offset, limit }) => {
       try {
-        return await extractPageContent(url, fetchPageMs, config.trustedPrivateHosts);
+        let cached = pageCache.get(url);
+        if (!cached) {
+          cached = await fetchFullPageContent(url, fetchPageMs, config.trustedPrivateHosts);
+          if (pageCache.size >= MAX_CACHED_PAGES) {
+            const oldestKey = pageCache.keys().next().value;
+            if (oldestKey !== undefined) pageCache.delete(oldestKey);
+          }
+          pageCache.set(url, cached);
+        }
+        return sliceWebpageContent(cached, offset, limit);
       } catch (err) {
         return { error: String(err) };
       }

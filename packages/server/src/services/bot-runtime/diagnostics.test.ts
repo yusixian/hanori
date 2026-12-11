@@ -103,7 +103,7 @@ describe("runtime diagnostics assembly", () => {
       /PRIVATE|SECRET|secret-state|subjectKey|feedUrl|prompt/,
     );
     const scoped = queries.filter((query) => query.sql !== "select 1");
-    expect(scoped).toHaveLength(2);
+    expect(scoped).toHaveLength(3);
     for (const query of scoped)
       expect(query.params).toEqual(expect.arrayContaining([botId, actor.chatId]));
     expect(getSnapshot).toHaveBeenCalledWith({ botId, chatId: -100, userId: 7, chatKind: "group" });

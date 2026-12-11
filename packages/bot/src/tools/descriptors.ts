@@ -59,6 +59,14 @@ export function normalizeUrlForCache(url: string): string {
 }
 
 const urlCacheKey = (args: Record<string, unknown>) => normalizeUrlForCache(String(args.url ?? ""));
+const webpageCacheKey = (args: Record<string, unknown>) => {
+  const base = urlCacheKey(args);
+  const offset = typeof args.offset === "number" && args.offset > 0 ? Math.trunc(args.offset) : 0;
+  const limit =
+    typeof args.limit === "number" && args.limit > 0 ? Math.trunc(args.limit) : undefined;
+  if (offset === 0 && (limit === undefined || limit === 4000)) return base;
+  return `${base}:o=${offset}:l=${limit ?? 4000}`;
+};
 const queryCacheKey = (args: Record<string, unknown>) =>
   String(args.query ?? "")
     .toLowerCase()
@@ -123,7 +131,7 @@ export const TOOL_DESCRIPTORS: readonly ToolDescriptor[] = [
     statusLabel: "📄 看看这个网页...",
     effect: "read_only",
     callLimit: 128,
-    cacheKey: urlCacheKey,
+    cacheKey: webpageCacheKey,
   },
   {
     name: "search_danbooru_character_tags",
@@ -219,6 +227,12 @@ export const TOOL_DESCRIPTORS: readonly ToolDescriptor[] = [
     effect: "read_only",
     callLimit: 64,
     cacheKey: urlCacheKey,
+  },
+  {
+    name: "view_artwork_images",
+    statusLabel: "👀 看看作品配图...",
+    effect: "read_only",
+    callLimit: 8,
   },
   { name: "send_artwork", statusLabel: "🖼️ 发送作品图片...", effect: "visible" },
   { name: "send_media_group", statusLabel: "📷 发送多张图片...", effect: "visible" },

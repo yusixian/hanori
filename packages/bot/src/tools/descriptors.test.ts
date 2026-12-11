@@ -57,6 +57,7 @@ const EXPECTED_READ_ONLY_TOOL_NAMES = new Set([
   "search_history",
   "recall_memories",
   "fetch_artwork_info",
+  "view_artwork_images",
   "list_image_presets",
   "get_image_generation",
   "github_repository",

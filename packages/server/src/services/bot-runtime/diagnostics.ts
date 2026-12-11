@@ -1,4 +1,4 @@
-import { botLogs, imageGenerations, rssCollections } from "@cos-tool-bot/database";
+import { botLogs, imageGenerations, rssCollections, tokenUsage } from "@cos-tool-bot/database";
 import {
   DEFAULT_RUNTIME_DIAGNOSTIC_RETENTION_MS,
   USAGE_RESOURCES,
@@ -16,6 +16,7 @@ import type { BotRuntimeHost, BotRuntimeInput, BotRuntimeServices } from "./type
 
 type RuntimeSnapshot = NonNullable<RuntimeDiagnosticResponse["runtime"]>;
 const TASK_WINDOW_MS = 3_600_000;
+const USAGE_WINDOW_MS = 24 * 60 * 60 * 1000;
 const IMAGE_STATES: readonly ImageGenerationState[] = [
   "preparing",
   "awaiting_approval",
@@ -114,7 +115,8 @@ export function createRuntimeDiagnostics(
     },
     runtime: async (chatId, userId) => {
       const cutoff = new Date(Date.now() - TASK_WINDOW_MS);
-      const [database, images, rss, quota] = await Promise.all([
+      const usageCutoff = new Date(Date.now() - USAGE_WINDOW_MS);
+      const [database, images, rss, quota, usageRows] = await Promise.all([
         readBounded("database", () => services.db.execute(sql`select 1`)),
         readBounded(`images:${chatId}`, () =>
           services.db.execute<{ state: string; total: number }>(sql`
@@ -144,7 +146,93 @@ export function createRuntimeDiagnostics(
               }),
             )
           : null,
+        readBounded(`llmUsage:${chatId}`, () =>
+          services.db.execute<{
+            providerId: string | null;
+            requests: number;
+            promptTokens: number;
+            completionTokens: number;
+            totalTokens: number;
+            reportedCacheRequests: number;
+            reportedPromptTokens: number;
+            cacheReadTokens: number;
+            reportedCacheWriteRequests: number;
+            cacheWriteTokens: number;
+          }>(sql`
+          select
+            coalesce(${tokenUsage.providerId}, 'unknown') as "providerId",
+            count(*)::integer as requests,
+            coalesce(sum(${tokenUsage.promptTokens}), 0)::integer as "promptTokens",
+            coalesce(sum(${tokenUsage.completionTokens}), 0)::integer as "completionTokens",
+            coalesce(sum(${tokenUsage.totalTokens}), 0)::integer as "totalTokens",
+            count(*) filter (where ${tokenUsage.cacheReadTokens} is not null)::integer as "reportedCacheRequests",
+            coalesce(sum(${tokenUsage.promptTokens}) filter (where ${tokenUsage.cacheReadTokens} is not null), 0)::integer as "reportedPromptTokens",
+            coalesce(sum(${tokenUsage.cacheReadTokens}), 0)::integer as "cacheReadTokens",
+            count(*) filter (where ${tokenUsage.cacheWriteTokens} is not null)::integer as "reportedCacheWriteRequests",
+            coalesce(sum(${tokenUsage.cacheWriteTokens}), 0)::integer as "cacheWriteTokens"
+          from ${tokenUsage}
+          where ${tokenUsage.botId} = ${botId}
+            and ${tokenUsage.chatId} = ${chatId}
+            and ${tokenUsage.createdAt} >= ${usageCutoff.toISOString()}
+          group by coalesce(${tokenUsage.providerId}, 'unknown')
+        `),
+        ),
       ]);
+      let llmUsage: RuntimeSnapshot["llmUsage"] = "unobserved";
+      if (usageRows) {
+        let requests = 0;
+        let promptTokens = 0;
+        let completionTokens = 0;
+        let totalTokens = 0;
+        let reportedCacheRequests = 0;
+        let reportedPromptTokens = 0;
+        let cacheReadTotal = 0;
+        let reportedCacheWriteRequests = 0;
+        let cacheWriteTotal = 0;
+        const providerCoverage: Array<{
+          providerId: string;
+          requests: number;
+          reportedCacheRequests: number;
+        }> = [];
+        for (const row of usageRows) {
+          const reqCount = count(row.requests);
+          const cacheReqCount = count(row.reportedCacheRequests);
+          requests += reqCount;
+          promptTokens += count(row.promptTokens);
+          completionTokens += count(row.completionTokens);
+          totalTokens += count(row.totalTokens);
+          reportedCacheRequests += cacheReqCount;
+          reportedPromptTokens += count(row.reportedPromptTokens);
+          cacheReadTotal += count(row.cacheReadTokens);
+          reportedCacheWriteRequests += count(row.reportedCacheWriteRequests);
+          cacheWriteTotal += count(row.cacheWriteTokens);
+          providerCoverage.push({
+            providerId:
+              typeof row.providerId === "string" && row.providerId ? row.providerId : "unknown",
+            requests: reqCount,
+            reportedCacheRequests: cacheReqCount,
+          });
+        }
+        const cacheReadTokens = reportedCacheRequests > 0 ? cacheReadTotal : null;
+        const cacheWriteTokens = reportedCacheWriteRequests > 0 ? cacheWriteTotal : null;
+        const cacheHitRate =
+          reportedCacheRequests > 0 && reportedPromptTokens > 0
+            ? Math.round((cacheReadTotal / reportedPromptTokens) * 10000) / 10000
+            : null;
+        llmUsage = {
+          windowMs: USAGE_WINDOW_MS,
+          requests,
+          inputTokens: promptTokens,
+          outputTokens: completionTokens,
+          totalTokens,
+          reportedCacheRequests,
+          cacheReadTokens,
+          cacheWriteTokens,
+          cacheHitRate,
+          cacheHitRateDenominator: "reported_input_tokens",
+          providerCoverage,
+        };
+      }
       let imageTasks: RuntimeSnapshot["imageTasks"] = "unobserved";
       if (images) {
         const states: Partial<Record<ImageGenerationState | "unknown", number>> = {};
@@ -185,6 +273,7 @@ export function createRuntimeDiagnostics(
         imageTasks,
         githubTasks: "unobserved",
         quota: quota ? projectQuota(quota) : "unobserved",
+        llmUsage,
         activeTimers: services.timerRegistry
           .listActive({ botId })
           .filter((timer) => timer.chatId === chatId).length,

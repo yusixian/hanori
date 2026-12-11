@@ -2,6 +2,11 @@ FROM node:22-alpine AS base
 RUN corepack enable
 WORKDIR /app
 
+# Platform-independent JS/TS build stages run natively on the build host (avoiding slow QEMU emulation).
+FROM --platform=$BUILDPLATFORM node:22-alpine AS host-base
+RUN corepack enable
+WORKDIR /app
+
 # Keep optional Pi dependencies out of the main application image.
 FROM base AS app-runtime-deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -9,13 +14,15 @@ COPY packages/shared/package.json packages/shared/
 COPY packages/database/package.json packages/database/
 COPY packages/bot/package.json packages/bot/
 COPY packages/server/package.json packages/server/
-RUN pnpm install --frozen-lockfile --prod --ignore-scripts --filter @cos-tool-bot/server...
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+  pnpm install --frozen-lockfile --prod --ignore-scripts --filter @cos-tool-bot/server...
 
 # The worker runtime only needs Pi and its production dependency graph.
 FROM base AS worker-runtime-deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/coding-worker/package.json packages/coding-worker/
-RUN pnpm install --frozen-lockfile --prod --ignore-scripts --filter @cos-tool-bot/coding-worker
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+  pnpm install --frozen-lockfile --prod --ignore-scripts --filter @cos-tool-bot/coding-worker
 
 # The worker reaches public HTTP(S) only through this DNS-aware policy proxy.
 FROM alpine:3.21 AS coding-egress-proxy
@@ -24,8 +31,8 @@ COPY infrastructure/coding-egress-proxy/squid.conf /etc/squid/squid.conf
 USER squid
 CMD ["squid", "-N", "-f", "/etc/squid/squid.conf"]
 
-# Install dependencies
-FROM base AS deps
+# Install dependencies natively on build host
+FROM host-base AS deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/database/package.json packages/database/
@@ -34,10 +41,11 @@ COPY packages/server/package.json packages/server/
 COPY packages/panel/package.json packages/panel/
 COPY packages/docs/package.json packages/docs/
 COPY packages/coding-worker/package.json packages/coding-worker/
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+  pnpm install --frozen-lockfile
 
-# Build
-FROM base AS builder
+# Build JS/TS/Panel/Docs artifacts once natively on build host
+FROM host-base AS builder
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/packages/shared/node_modules ./packages/shared/node_modules
 COPY --from=deps /app/packages/database/node_modules ./packages/database/node_modules

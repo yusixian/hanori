@@ -143,6 +143,29 @@ export interface RuntimeDiagnosticTrace {
   events: (RuntimeDiagnosticEvent & { at: number })[];
   truncated: boolean;
 }
+export interface RuntimeLlmUsageProviderCoverage {
+  providerId: string;
+  requests: number;
+  reportedCacheRequests: number;
+}
+
+export interface RuntimeLlmUsageSummary {
+  windowMs: number;
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  reportedCacheRequests: number;
+  /** Null when no provider in the window reported cache read metrics. */
+  cacheReadTokens: number | null;
+  /** Null when no provider in the window reported cache write metrics. */
+  cacheWriteTokens: number | null;
+  /** Ratio of cacheReadTokens / reportedInputTokens across cache-reporting requests; null if unknown. */
+  cacheHitRate: number | null;
+  cacheHitRateDenominator: "reported_input_tokens";
+  providerCoverage: RuntimeLlmUsageProviderCoverage[];
+}
+
 export interface RuntimeDiagnosticResponse {
   ok: boolean;
   code?: "forbidden" | "rate_limited" | "invalid_request" | "not_found" | "unavailable";
@@ -206,6 +229,7 @@ export interface RuntimeDiagnosticResponse {
     lastModelEvent?: Pick<RuntimeDiagnosticEvent, "outcome" | "code"> & { at: number };
     lastDeliveryEvent?: Pick<RuntimeDiagnosticEvent, "outcome" | "code"> & { at: number };
     scheduler?: RuntimeSchedulerSnapshot;
+    llmUsage?: "unobserved" | RuntimeLlmUsageSummary;
     activeTimers: number;
   };
 }
