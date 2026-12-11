@@ -26,7 +26,7 @@ import type { Logger } from "pino";
 import type { AiConfigRuntime } from "./ai-config-runtime.js";
 import type { AffinityStore } from "./affinity-store.js";
 
-const SOOTHE_TIMEOUT_MS = 5_000;
+const SOOTHE_TIMEOUT_MS = 30_000;
 const REALTIME_TIMEOUT_MS = 60_000;
 const CARD_TIMEOUT_MS = 60_000;
 const BOOTSTRAP_TIMEOUT_MS = 60_000;
@@ -206,7 +206,7 @@ export class AffinityAiService {
       const model = createLanguageModel(resolved.provider, resolved.modelId);
       const { text: raw } = await generateText({
         model,
-        maxOutputTokens: 1024,
+        maxOutputTokens: 4096,
         abortSignal: AbortSignal.timeout(SOOTHE_TIMEOUT_MS),
         prompt: [
           "判断用户发来的这条消息是否在诚恳道歉、安抚、哄人或示好（足以让正在闹别扭的 Bot 顺毛）。",

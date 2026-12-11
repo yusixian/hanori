@@ -468,6 +468,7 @@ export interface BufferedMessage {
   timestamp: number;
   threadId?: number;
   forwardOrigin?: ConversationForwardOrigin;
+  files?: ReceivedFile[];
 }
 
 const MAX_ENGAGEMENT_PRIVACY_USERS = 50;
@@ -1788,6 +1789,11 @@ export function createAiReplyHandler(
     if (!isPrivate) {
       const buffer = getOrCreateBuffer(chatId);
       bufferedGroupText = describeGroupMessageForHistory(msg);
+      const bufferedVisualFiles = personalizationEnabled
+        ? extractFilesFromMessage(msg).filter(
+            (f) => f.type === "photo" || f.type === "sticker" || f.mime_type?.startsWith("image/"),
+          )
+        : [];
       if (bufferedGroupText) {
         buffer.push({
           messageId: msg.message_id,
@@ -1798,6 +1804,7 @@ export function createAiReplyHandler(
           timestamp: Date.now(),
           threadId: msg.is_topic_message ? msg.message_thread_id : undefined,
           ...(forwardOrigin ? { forwardOrigin } : {}),
+          ...(bufferedVisualFiles.length > 0 ? { files: bufferedVisualFiles } : {}),
         });
       }
       groupBufferSnapshot = buffer
@@ -2387,7 +2394,7 @@ export function createAiReplyHandler(
           DEFAULT_VIDEO_STICKER_TIMEOUT_MS,
         );
         const onVideoStickerUnavailable = (
-          context: "current" | "reply",
+          context: "current" | "reply" | "context",
           details: { sourceIndex: number; reason: VideoStickerUnavailableReason },
         ) =>
           onLog?.({
@@ -2395,49 +2402,107 @@ export function createAiReplyHandler(
             message: "Video sticker frames unavailable; continuing with metadata only",
             meta: { chatId, context, ...details },
           });
-        const [downloadedImages, downloadedReplyImages, videoFrames, replyVideoFrames] =
-          await Promise.all([
-            receivedFiles.length
-              ? downloadMessageImages(
-                  ctx.api,
-                  config.token,
-                  receivedFiles,
-                  imageDownloadTimeout,
-                  maxInputImageBytes,
-                  executionContext.signal,
-                  onImageSkipped,
-                )
-              : [],
-            replyFiles.length
-              ? downloadMessageImages(
-                  ctx.api,
-                  config.token,
-                  replyFiles,
-                  imageDownloadTimeout,
-                  maxInputImageBytes,
-                  executionContext.signal,
-                  onImageSkipped,
-                )
-              : [],
-            prepareMessageVideoStickerFrames(
-              ctx.api,
-              config.token,
-              receivedFiles,
-              executionContext.signal,
-              videoStickerTimeout,
-              maxInputImageBytes,
-              (details) => onVideoStickerUnavailable("current", details),
-            ),
-            prepareMessageVideoStickerFrames(
-              ctx.api,
-              config.token,
-              replyFiles,
-              executionContext.signal,
-              videoStickerTimeout,
-              maxInputImageBytes,
-              (details) => onVideoStickerUnavailable("reply", details),
-            ),
-          ]);
+        // Collect up to 2 recent stickers/images from recent group context messages (last 10 min)
+        // so the model can see stickers/photos sent right before a follow-up text message.
+        const existingFileIds = new Set<string>([
+          ...receivedFiles.map((f) => f.file_id),
+          ...replyFiles.map((f) => f.file_id),
+        ]);
+        const contextMediaEntries: Array<{ file: ReceivedFile; userName: string }> = [];
+        if (!isPrivate && personalizationEnabled) {
+          const recentCutoff = Date.now() - 10 * 60_000;
+          const recentWindow = groupBufferSnapshot
+            .filter(
+              (entry) =>
+                entry.messageId !== msg.message_id &&
+                entry.timestamp >= recentCutoff &&
+                entry.files &&
+                entry.files.length > 0,
+            )
+            .slice(-5);
+          for (let i = recentWindow.length - 1; i >= 0 && contextMediaEntries.length < 2; i--) {
+            const entry = recentWindow[i]!;
+            for (const file of entry.files ?? []) {
+              if (existingFileIds.has(file.file_id)) continue;
+              existingFileIds.add(file.file_id);
+              contextMediaEntries.push({ file, userName: entry.userName });
+              if (contextMediaEntries.length >= 2) break;
+            }
+          }
+          contextMediaEntries.reverse();
+        }
+        const contextFiles = contextMediaEntries.map((item) => item.file);
+        const [
+          downloadedImages,
+          downloadedReplyImages,
+          downloadedContextImages,
+          videoFrames,
+          replyVideoFrames,
+          contextVideoFrames,
+        ] = await Promise.all([
+          receivedFiles.length
+            ? downloadMessageImages(
+                ctx.api,
+                config.token,
+                receivedFiles,
+                imageDownloadTimeout,
+                maxInputImageBytes,
+                executionContext.signal,
+                onImageSkipped,
+              )
+            : [],
+          replyFiles.length
+            ? downloadMessageImages(
+                ctx.api,
+                config.token,
+                replyFiles,
+                imageDownloadTimeout,
+                maxInputImageBytes,
+                executionContext.signal,
+                onImageSkipped,
+              )
+            : [],
+          contextFiles.length
+            ? downloadMessageImages(
+                ctx.api,
+                config.token,
+                contextFiles,
+                imageDownloadTimeout,
+                maxInputImageBytes,
+                executionContext.signal,
+                onImageSkipped,
+              )
+            : [],
+          prepareMessageVideoStickerFrames(
+            ctx.api,
+            config.token,
+            receivedFiles,
+            executionContext.signal,
+            videoStickerTimeout,
+            maxInputImageBytes,
+            (details) => onVideoStickerUnavailable("current", details),
+          ),
+          prepareMessageVideoStickerFrames(
+            ctx.api,
+            config.token,
+            replyFiles,
+            executionContext.signal,
+            videoStickerTimeout,
+            maxInputImageBytes,
+            (details) => onVideoStickerUnavailable("reply", details),
+          ),
+          contextFiles.length
+            ? prepareMessageVideoStickerFrames(
+                ctx.api,
+                config.token,
+                contextFiles,
+                executionContext.signal,
+                videoStickerTimeout,
+                maxInputImageBytes,
+                (details) => onVideoStickerUnavailable("context", details),
+              )
+            : { images: [], visualStatusByIndex: new Map() },
+        ]);
         const orderImages = (images: ModelImageBuffer[]) =>
           images.sort(
             (left, right) =>
@@ -2450,6 +2515,26 @@ export function createAiReplyHandler(
           ...downloadedReplyImages,
           ...replyVideoFrames.images,
         ]);
+        const contextImageBuffers = orderImages([
+          ...downloadedContextImages,
+          ...contextVideoFrames.images,
+        ]);
+        const contextMediaSummary =
+          contextImageBuffers.length > 0
+            ? `[最近群聊上下文附图：${[
+                ...new Set(
+                  contextImageBuffers.map((img) => {
+                    const meta = contextMediaEntries[img.sourceIndex];
+                    if (!meta) return "上下文图片/贴纸";
+                    const kind =
+                      meta.file.type === "sticker"
+                        ? `贴纸${meta.file.sticker?.emoji ? `(${meta.file.sticker.emoji})` : ""}`
+                        : "图片";
+                    return `${meta.userName} 发送的${kind}`;
+                  }),
+                ),
+              ].join("、")}]`
+            : "";
 
         // --- Run OCR on downloaded images (only for current-message files, not replies) ---
         const ocrDescriptions = new Map<number, string>();
@@ -2772,7 +2857,10 @@ export function createAiReplyHandler(
         });
 
         // --- Assemble final user message (multimodal or text-only) ---
-        const allImageBuffers = [...replyImageBuffers, ...imageBuffers];
+        const allImageBuffers = [...contextImageBuffers, ...replyImageBuffers, ...imageBuffers];
+        const finalTextContent = contextMediaSummary
+          ? `${contextMediaSummary}\n${textContent || "用户发送了一张图片"}`
+          : textContent;
         let currentRequest: UserModelMessage;
         if (allImageBuffers.length > 0) {
           const parts: UserModelMessage["content"] = allImageBuffers.map((img) => ({
@@ -2780,7 +2868,7 @@ export function createAiReplyHandler(
             image: img.buffer,
             mediaType: img.mimeType,
           }));
-          parts.push({ type: "text" as const, text: textContent || "用户发送了一张图片" });
+          parts.push({ type: "text" as const, text: finalTextContent || "用户发送了一张图片" });
           currentRequest = { role: "user", content: parts };
         } else {
           currentRequest = { role: "user", content: textContent };
