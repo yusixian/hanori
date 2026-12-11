@@ -89,34 +89,47 @@ test.each(["coolify", "1panel"])(
 );
 
 test("publication maps every Compose build to a multi-architecture Dockerfile target", () => {
-  const job = workflow.jobs.publish;
+  const buildJob = workflow.jobs.build;
+  const mergeJob = workflow.jobs.merge;
   const dockerfile = read("Dockerfile");
   for (const { target } of targets) {
     expect(dockerfile).toMatch(new RegExp(`^FROM .+ AS ${target}$`, "m"));
   }
-  expect(job.strategy.matrix.include).toHaveLength(targets.length);
-  expect(job.strategy.matrix.include).toEqual(
+  expect(buildJob.strategy.matrix.target).toHaveLength(targets.length);
+  expect(buildJob.strategy.matrix.target).toEqual(
+    expect.arrayContaining(targets.map(({ target, image }) => ({ target, image }))),
+  );
+  expect(buildJob.strategy.matrix.arch).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ platform: "linux/amd64" }),
+      expect.objectContaining({ platform: "linux/arm64" }),
+    ]),
+  );
+  expect(mergeJob.strategy.matrix.include).toHaveLength(targets.length);
+  expect(mergeJob.strategy.matrix.include).toEqual(
     expect.arrayContaining(targets.map(({ target, image }) => ({ target, image }))),
   );
   expect(workflow.permissions).toEqual({ contents: "read" });
-  expect(job.permissions).toEqual({ contents: "read", packages: "write" });
+  expect(buildJob.permissions).toEqual({ contents: "read", packages: "write" });
+  expect(mergeJob.permissions).toEqual({ contents: "read", packages: "write" });
   expect(workflow.on).toMatchObject({
-    push: { tags: ["v*"] },
     release: { types: ["published"] },
     workflow_dispatch: { inputs: { tag: { required: true }, push_latest: { type: "boolean" } } },
   });
-  const step = (action) => job.steps.find(({ uses }) => uses?.startsWith(`docker/${action}@`));
-  expect(step("setup-qemu-action")).toBeDefined();
-  expect(step("setup-buildx-action")).toBeDefined();
-  expect(step("login-action").with.registry).toBe("ghcr.io");
-  expect(step("metadata-action").with.images).toBe(
+  const buildStep = (action) =>
+    buildJob.steps.find(({ uses }) => uses?.startsWith(`docker/${action}@`));
+  const mergeStep = (action) =>
+    mergeJob.steps.find(({ uses }) => uses?.startsWith(`docker/${action}@`));
+  expect(buildStep("setup-buildx-action")).toBeDefined();
+  expect(buildStep("login-action").with.registry).toBe("ghcr.io");
+  expect(buildStep("build-push-action").with).toMatchObject({
+    platforms: "${{ matrix.arch.platform }}",
+    target: "${{ matrix.target.target }}",
+    "build-args": "APP_VERSION=${{ github.sha }}",
+  });
+  expect(mergeStep("setup-buildx-action")).toBeDefined();
+  expect(mergeStep("login-action").with.registry).toBe("ghcr.io");
+  expect(mergeStep("metadata-action").with.images).toBe(
     "ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}",
   );
-  expect(step("build-push-action").with).toMatchObject({
-    platforms: "linux/amd64,linux/arm64",
-    target: "${{ matrix.target }}",
-    tags: "${{ steps.meta.outputs.tags }}",
-    "build-args": "APP_VERSION=${{ github.sha }}",
-    push: true,
-  });
 });
