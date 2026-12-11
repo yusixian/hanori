@@ -388,6 +388,7 @@ export const aiConfigSchema = z
       .object({
         replyMode: z.enum(["stream", "segment"]).optional(),
         richMessageEnabled: z.boolean().optional(),
+        experimentalHtmlWidgets: z.boolean().optional(),
         autoSplitThreshold: z.number().min(0).max(4096),
         splitDelayMs: z.number().min(0).max(5000),
       })

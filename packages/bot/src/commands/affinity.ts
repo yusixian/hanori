@@ -1,10 +1,12 @@
 import type { AffinityCallbacks, UserPrivacyCallbacks } from "@cos-tool-bot/shared";
 import type { CommandMiddleware } from "grammy";
 import type { WrapperContext } from "../context.js";
+import { renderAffinityWidgetHtml, sendTelegramWidget } from "../utils/telegram-widget.js";
 
 export interface AffinityCommandDeps {
   affinity: AffinityCallbacks;
   privacy?: Pick<UserPrivacyCallbacks, "getMode">;
+  experimentalHtmlWidgets?: boolean;
 }
 
 export function createAffinityCommand(
@@ -41,6 +43,29 @@ export function createAffinityCommand(
       return;
     }
 
-    await ctx.reply(result.cardText || "我们还在慢慢熟悉中～");
+    const cardText = result.cardText || "我们还在慢慢熟悉中～";
+    if (deps.experimentalHtmlWidgets && ctx.chat?.type === "private" && result.tier) {
+      try {
+        const html = renderAffinityWidgetHtml({
+          displayName,
+          tierKey: result.tier.key,
+          tierLabel: result.tier.label,
+          transientState: result.transientState ?? "normal",
+          sulkingReason: result.sulkingReason,
+          cardText,
+          anchors: result.anchors ?? [],
+        });
+        await sendTelegramWidget(ctx.api, {
+          chatId,
+          html,
+          height: 0,
+        });
+        return;
+      } catch {
+        // Gracefully fall back to plain text card when client/API rejects sendWidget.
+      }
+    }
+
+    await ctx.reply(cardText);
   };
 }

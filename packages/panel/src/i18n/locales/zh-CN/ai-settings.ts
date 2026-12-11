@@ -533,6 +533,9 @@ export const aiSettings = {
     richMessageDescription:
       "开启后，私聊流式回复固定用富文本；其他场景仅在包含标题、列表等排版时启用，普通文本照常发送。",
     richMessageCommand: "Bot 管理员也可以用 /richtext on|off 切换。",
+    experimentalHtmlWidgets: "实验性：Telegram HTML 互动小卡片（sendWidget）",
+    experimentalHtmlWidgetsDescription:
+      "尝试使用 Telegram Bot API 10.4 的 Interactive HTML Widgets（当前仅私聊支持，原始 ≤ 32 KB 且压缩 ≤ 4 KB）。开启后，私聊 /affinity 将优先渲染精美 HTML 印象卡，并向 AI 开放实验性 send_html_card 工具；若客户端或接口不支持则自动优雅降级为纯文本。",
     replyMode: "回复模式",
     streamOption: "流式（实时草稿动画）",
     segmentOption: "分段（multi_message 工具，更像真人）",

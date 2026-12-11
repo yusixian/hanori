@@ -33,6 +33,7 @@ import type {
 import {
   DEFAULT_BOT_MEMORY_CONFIG,
   DEFAULT_MEMORY_CONFIG,
+  isExperimentalHtmlWidgetsEnabled,
   isRichMessageEnabled,
   isStreamReplyMode,
 } from "@cos-tool-bot/shared";
@@ -57,6 +58,7 @@ import { createMapTools } from "./map.js";
 import type { MapToolsPort } from "@cos-tool-bot/shared";
 import { createGenerationLibraryTools } from "./generation-library.js";
 import { createGitHubTools, type GitHubToolsOptions } from "./github.js";
+import { createHtmlWidgetTools } from "./html-widget.js";
 import { createImageGenerationTools } from "./image-generation.js";
 import { createActionTools, createMemoryTools } from "./index.js";
 import { createMcpTools, type McpToolsOptions } from "./mcp.js";
@@ -399,6 +401,14 @@ export async function createTurnToolset(input: TurnToolsetInput): Promise<TurnTo
 
   const tools: Record<string, Tool> = {
     ...quoteTools,
+    ...(input.isPrivate && isExperimentalHtmlWidgetsEnabled(config.messageConfig)
+      ? createHtmlWidgetTools({
+          api,
+          chatId,
+          replyToMessageId: entry.kind === "reply" ? entry.message.id : undefined,
+          onSent: (id) => input.interaction.recentBotMessageIds.push(id),
+        })
+      : {}),
     ...scheduledTools,
     ...(input.privacyMode === "normal" && config.summarizeChat && userId !== undefined
       ? createSummaryTools(config.summarizeChat, {

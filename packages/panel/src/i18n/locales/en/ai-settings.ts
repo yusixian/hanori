@@ -552,6 +552,9 @@ export const aiSettings = {
     richMessageDescription:
       "Private streaming replies always use Rich Messages; other replies use them only for headings, lists, or structured formatting.",
     richMessageCommand: "Bot admins can also toggle this with /richtext on|off.",
+    experimentalHtmlWidgets: "Experimental: Telegram HTML widgets (sendWidget)",
+    experimentalHtmlWidgetsDescription:
+      "Try Telegram Bot API 10.4 Interactive HTML Widgets (private chats only, <= 32 KB raw / <= 4 KB compressed). When enabled, private /affinity renders a styled HTML card and exposes the experimental send_html_card AI tool, gracefully falling back to plain text on error.",
     replyMode: "Reply Mode",
     streamOption: "Stream (real-time draft animation)",
     segmentOption: "Segment (multi_message tool, human-like)",

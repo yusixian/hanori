@@ -17,6 +17,7 @@ import type {
 import {
   DEFAULT_CONVERSATION_CONFIG,
   DEFAULT_MEMORY_CONFIG,
+  isExperimentalHtmlWidgetsEnabled,
   resolveImageGenerationReceiptConfig,
   ImageDeliveryError,
 } from "@cos-tool-bot/shared";
@@ -696,6 +697,7 @@ export function createBot(config: BotConfig) {
       createAffinityCommand({
         affinity: config.aiReply.affinity,
         privacy: config.privacy,
+        experimentalHtmlWidgets: isExperimentalHtmlWidgetsEnabled(config.aiReply.messageConfig),
       }),
     );
   }
