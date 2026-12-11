@@ -4,26 +4,47 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { listLibraryCharacters } from "@/lib/generation-library-client";
 import {
   DEFAULT_AFFINITY_TIERS,
   resolveAffinityConfig,
   type AffinityConfig,
   type AffinityTierKey,
   type AiProviderEntryPublic,
+  type LibraryCharacter,
 } from "@cos-tool-bot/shared";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 export function AffinitySection({
+  botId,
   providers,
   config,
   onUpdate,
 }: {
+  botId?: string;
   providers: AiProviderEntryPublic[];
   config: AffinityConfig;
   onUpdate: (updates: Partial<AffinityConfig>) => void;
 }) {
   const { t } = useTranslation("aiSettings");
   const resolved = resolveAffinityConfig(config);
+  const [libraryCharacters, setLibraryCharacters] = useState<LibraryCharacter[]>([]);
+
+  useEffect(() => {
+    if (!botId || !(resolved.cg?.enabled ?? false)) return;
+    let cancelled = false;
+    void listLibraryCharacters(botId, { limit: 100 })
+      .then((res) => {
+        if (!cancelled) setLibraryCharacters(res.data);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [botId, resolved.cg?.enabled]);
+
+  const selectedBotCharacter = libraryCharacters.find((c) => c.id === resolved.cg?.botCharacterId);
   const selectedProvider = providers.find((p) => p.id === resolved.lightweightModel?.providerId);
   const modelIds = [
     ...new Set(
@@ -484,6 +505,37 @@ export function AffinitySection({
                   {t("affinity.cgOverflowPrivateOnly")}
                 </label>
               </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">{t("affinity.cgBotCharacter")}</label>
+              <Select
+                disabled={!(resolved.cg?.enabled ?? false)}
+                value={resolved.cg?.botCharacterId ? String(resolved.cg.botCharacterId) : ""}
+                onChange={(e) =>
+                  onUpdate({
+                    cg: {
+                      ...resolved.cg!,
+                      botCharacterId: e.target.value ? Number(e.target.value) : null,
+                    },
+                  })
+                }
+              >
+                <option value="">{t("affinity.cgBotCharacterNone")}</option>
+                {libraryCharacters.map((char) => (
+                  <option key={char.id} value={String(char.id)}>
+                    {char.name}
+                  </option>
+                ))}
+              </Select>
+              {selectedBotCharacter &&
+                (selectedBotCharacter.appearance || selectedBotCharacter.defaultOutfit) && (
+                  <p className="text-muted-foreground text-xs">
+                    {[selectedBotCharacter.appearance, selectedBotCharacter.defaultOutfit]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                )}
             </div>
 
             <div className="space-y-1.5">

@@ -1498,6 +1498,7 @@ export function BotAiSettingsPage() {
                   summary={affinityCfg.enabled ? t("common.enabled") : t("common.disabled")}
                 >
                   <AffinitySection
+                    botId={botId}
                     providers={config.providers}
                     config={affinityCfg}
                     onUpdate={updateAffinity}

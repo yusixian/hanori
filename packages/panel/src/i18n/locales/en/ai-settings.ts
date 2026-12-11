@@ -741,7 +741,9 @@ export const aiSettings = {
     cgEnable: "Enable commemorative CGs",
     cgAutoGenerate: "Auto-generate on natural unlock (skip button click)",
     cgOverflowPrivateOnly: "Overflow hidden CGs: private chat only",
-    cgBotAppearance: "Bot base appearance prompt (for CG illustration)",
+    cgBotCharacter: "Bot character preset (from Generation Library)",
+    cgBotCharacterNone: "None (use custom prompt below only)",
+    cgBotAppearance: "Bot base appearance prompt (standalone or merged with preset)",
     cgBotAppearancePlaceholder:
       "e.g. silver-haired anime idol girl, purple eyes, star hairpins, white stage dress",
     cgOverflowStep: "Overflow points per hidden CG (after score 100)",
