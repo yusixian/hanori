@@ -1471,17 +1471,34 @@ export class ImageGenerationService implements ImageGenerationPort {
           prompt: input.prompt,
         });
         const operation = await backend.adapter.startGeneration(prepared.planId, randomUUID());
-        const deadline = Date.now() + 4 * 60_000;
+        const deadline = Date.now() + 10 * 60_000;
         let state = normalizeImageOperationState(operation);
+        let consecutivePollErrors = 0;
         while (state !== "succeeded" && Date.now() < deadline) {
           if (state === "failed" || state === "cancelled" || state === "attention_required") {
             throw new Error(`Image provider ${provider} ended with state: ${state}`);
           }
-          const polled = await backend.adapter.waitForGeneration(operation.operationId, 15_000);
-          state = normalizeImageOperationState(polled);
+          try {
+            const polled = await backend.adapter.waitForGeneration(operation.operationId, 15_000);
+            state = normalizeImageOperationState(polled);
+            consecutivePollErrors = 0;
+          } catch (pollError) {
+            consecutivePollErrors++;
+            this.logger.warn(
+              {
+                error: pollError,
+                provider,
+                operationId: operation.operationId,
+                consecutivePollErrors,
+              },
+              "Transient waitForGeneration poll error; continuing to wait for queued image",
+            );
+            if (consecutivePollErrors >= 12) throw pollError;
+            await new Promise((resolve) => setTimeout(resolve, 5_000));
+          }
         }
         if (state !== "succeeded") {
-          throw new Error(`Image provider ${provider} timed out`);
+          throw new Error(`Image provider ${provider} timed out after waiting in queue`);
         }
         const result = await backend.adapter.getGenerationResult(operation.operationId);
         const artifacts: PixaiMcpArtifactData[] = result.images.map((image) =>

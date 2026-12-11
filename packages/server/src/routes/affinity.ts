@@ -447,18 +447,131 @@ export function affinityRoutes(
         const displayName =
           profile?.displayName || profile?.firstName || profile?.username || `User ${telegramId}`;
 
-        await store.unlockCgManually({ botId, telegramId, scopeChatId: null, milestoneKey });
-        const res = await affinityCg.generateForUser({
+        const unlocked = await store.unlockCgManually({
           botId,
-          aiRuntime,
           telegramId,
-          displayName,
-          chatId: deliverChatId,
-          isPrivate: !isGroupTarget,
-          privacyMode: "normal",
+          scopeChatId: null,
           milestoneKey,
-          allowWhenDisabled: true,
         });
+
+        const deliverToTelegram = async (
+          cgRecord: Awaited<ReturnType<typeof store.unlockCgManually>>,
+          imageBytes?: Uint8Array,
+          mimeType?: string,
+        ): Promise<boolean> => {
+          const botToken = bot.encryptedToken
+            ? tryDecrypt(bot.encryptedToken, encryptionKey)
+            : null;
+          if (!botToken) return false;
+          try {
+            const meta = getAffinityCgMilestoneMeta(milestoneKey);
+            const heading = isGroupTarget
+              ? `🎉 恭喜 ${displayName} 解锁【${meta.label}】！`
+              : `✨ 【${meta.label}】`;
+            const caption = `${heading}\n\n${cgRecord.caption || ""}`.trim().slice(0, 1024);
+            let tgRes: Response;
+            if (cgRecord.telegramFileId) {
+              tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  chat_id: deliverChatId,
+                  photo: cgRecord.telegramFileId,
+                  caption,
+                }),
+                signal: AbortSignal.timeout(30_000),
+              });
+            } else if (imageBytes) {
+              const form = new FormData();
+              form.append("chat_id", String(deliverChatId));
+              form.append("caption", caption);
+              form.append(
+                "photo",
+                new Blob([new Uint8Array(imageBytes)], { type: mimeType || "image/png" }),
+                `affinity-cg-${milestoneKey}.png`,
+              );
+              tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
+                method: "POST",
+                body: form,
+                signal: AbortSignal.timeout(60_000),
+              });
+            } else {
+              return false;
+            }
+            if (tgRes.ok) {
+              const tgJson = (await tgRes.json().catch(() => null)) as {
+                result?: { photo?: Array<{ file_id?: string }> };
+              } | null;
+              const fid = tgJson?.result?.photo?.at(-1)?.file_id;
+              if (fid && !cgRecord.telegramFileId) {
+                await store.saveCgTelegramFileId(cgRecord.id, fid);
+              }
+              return true;
+            }
+            const errBody = await tgRes.text().catch(() => "");
+            logger?.warn(
+              { botId, telegramId, deliverChatId, milestoneKey, status: tgRes.status, errBody },
+              "Telegram sendPhoto failed for affinity CG",
+            );
+            return false;
+          } catch (error) {
+            logger?.warn(
+              { error, botId, telegramId, deliverChatId, milestoneKey },
+              "Telegram delivery threw for affinity CG",
+            );
+            return false;
+          }
+        };
+
+        // Already drawn: deliver immediately and return synchronously.
+        if (unlocked.status === "ready") {
+          const disk =
+            !unlocked.telegramFileId && unlocked.imagePath
+              ? await affinityCg.readCgImageBytes(unlocked.imagePath)
+              : null;
+          const deliveredToTelegram = await deliverToTelegram(
+            unlocked,
+            disk?.bytes,
+            disk?.mimeType,
+          );
+          const { cgs } = await store.syncAndListCgs({
+            botId,
+            telegramId,
+            scopeChatId: null,
+            configInput: bot.aiConfig?.affinityConfig,
+          });
+          return c.json({
+            ok: true as const,
+            data: { status: "ready" as const, cg: unlocked, cgs, deliveredToTelegram },
+          });
+        }
+
+        // Needs generation (PixAI queue can take 1-5 min): run in background so HTTP never times out.
+        if (unlocked.status !== "generating") {
+          void affinityCg
+            .generateForUser({
+              botId,
+              aiRuntime,
+              telegramId,
+              displayName,
+              chatId: deliverChatId,
+              isPrivate: !isGroupTarget,
+              privacyMode: "normal",
+              milestoneKey,
+              allowWhenDisabled: true,
+            })
+            .then(async (res) => {
+              if (res.status === "ok") {
+                await deliverToTelegram(res.cg, res.imageBytes, res.mimeType);
+              }
+            })
+            .catch((error) => {
+              logger?.warn(
+                { error, botId, telegramId, milestoneKey },
+                "Background affinity CG generation failed",
+              );
+            });
+        }
 
         const { cgs } = await store.syncAndListCgs({
           botId,
@@ -466,69 +579,10 @@ export function affinityRoutes(
           scopeChatId: null,
           configInput: bot.aiConfig?.affinityConfig,
         });
-
-        if (res.status !== "ok") {
-          return c.json(
-            { ok: false as const, error: res.error || res.status, data: { cgs } },
-            res.status === "already_generating" ? 409 : 400,
-          );
-        }
-
-        // Best-effort deliver the generated CG photo to the selected Telegram chat (DM or group).
-        let deliveredToTelegram = false;
-        const botToken = bot.encryptedToken ? tryDecrypt(bot.encryptedToken, encryptionKey) : null;
-        if (botToken) {
-          try {
-            const meta = getAffinityCgMilestoneMeta(milestoneKey);
-            const heading = isGroupTarget
-              ? `🎉 恭喜 ${displayName} 解锁【${meta.label}】！`
-              : `✨ 【${meta.label}】`;
-            const caption = `${heading}\n\n${res.cg.caption || ""}`.trim().slice(0, 1024);
-            let tgRes: Response;
-            if (res.cg.telegramFileId) {
-              tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  chat_id: deliverChatId,
-                  photo: res.cg.telegramFileId,
-                  caption,
-                }),
-                signal: AbortSignal.timeout(30_000),
-              });
-            } else if (res.imageBytes) {
-              const form = new FormData();
-              form.append("chat_id", String(deliverChatId));
-              form.append("caption", caption);
-              form.append(
-                "photo",
-                new Blob([new Uint8Array(res.imageBytes)], { type: res.mimeType || "image/png" }),
-                `affinity-cg-${milestoneKey}.png`,
-              );
-              tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
-                method: "POST",
-                body: form,
-                signal: AbortSignal.timeout(30_000),
-              });
-            } else {
-              tgRes = new Response(null, { status: 400 });
-            }
-            if (tgRes.ok) {
-              deliveredToTelegram = true;
-              const tgJson = (await tgRes.json().catch(() => null)) as {
-                result?: { photo?: Array<{ file_id?: string }> };
-              } | null;
-              const fid = tgJson?.result?.photo?.at(-1)?.file_id;
-              if (fid && !res.cg.telegramFileId) {
-                await store.saveCgTelegramFileId(res.cg.id, fid);
-              }
-            }
-          } catch {
-            // Best-effort delivery; user can still view via /affinity cg.
-          }
-        }
-
-        return c.json({ ok: true as const, data: { cg: res.cg, cgs, deliveredToTelegram } });
+        return c.json({
+          ok: true as const,
+          data: { status: "generating" as const, cg: unlocked, cgs, deliveredToTelegram: false },
+        });
       },
     )
     .post("/:botId/affinities/:telegramId/cgs/:milestoneKey/reset", async (c) => {

@@ -286,6 +286,8 @@ export const botData = {
     cgAlreadyUnlocked: "Already unlocked — click 'Draw & Send' below to generate it now.",
     cgGeneratedDelivered: "CG generated and sent to the user's Telegram DM!",
     cgGeneratedDeliveredGroup: "CG generated and announced in the selected group chat!",
+    cgQueued:
+      "Queued for image generation! It will automatically deliver to Telegram and refresh here once finished.",
     cgGeneratedSaved: "CG generated and saved to gallery (user can view via /affinity cg).",
     cgGenerateFailed: "Failed to generate commemorative CG.",
   },

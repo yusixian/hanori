@@ -285,6 +285,8 @@ export const botData = {
     cgAlreadyUnlocked: "该档位已解锁，选好发送目标后点下方卡片的「绘制并发送」即可。",
     cgGeneratedDelivered: "✨ CG 绘制完成，已私聊发送给对方！",
     cgGeneratedDeliveredGroup: "🎉 CG 绘制完成，已公开播报发送到所选群聊！",
+    cgQueued:
+      "🎨 已提交生图队列绘制中（排队可能需要 1~3 分钟），完成后会自动发送到所选聊天并刷新预览！",
     cgGeneratedSaved: "✨ CG 绘制完成并存入画册（对方尚未私聊 Bot，发 /affinity cg 可领取）。",
     cgGenerateFailed: "绘制纪念 CG 失败，请检查生图后端配置。",
   },

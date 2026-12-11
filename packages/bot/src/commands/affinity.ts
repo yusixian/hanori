@@ -187,49 +187,111 @@ export function createAffinityCgCallbackHandler(deps: AffinityCommandDeps) {
       `User ${clickUserId}`;
     const isPrivate = ctx.chat?.type === "private";
     const privacyMode = deps.privacy ? await deps.privacy.getMode(clickUserId) : "normal";
+    const threadId = ctx.callbackQuery?.message?.is_topic_message
+      ? ctx.callbackQuery.message.message_thread_id
+      : undefined;
 
-    const res = await deps.affinity.generateAffinityCg({
-      telegramId: clickUserId,
-      displayName,
-      chatId,
-      isPrivate,
-      privacyMode,
-      milestoneKey,
-    });
+    // Run asynchronously so PixAI queue wait (1-4 min) never blocks other Telegram updates.
+    void (async () => {
+      const waitMsg = await ctx.api
+        .sendMessage(
+          chatId,
+          `🎨 正在为 ${displayName} 绘制【${meta.label}】，生图队列可能需要 1~3 分钟，画好后会自动发出来～`,
+          threadId ? { message_thread_id: threadId } : undefined,
+        )
+        .catch(() => null);
 
-    if (res.status === "private_only") {
-      await ctx.reply(`🔒 【${meta.label}】已设为仅限私聊领取，请来私聊发 /affinity cg 领取哦～`);
-      return true;
-    }
-    if (res.status === "already_generating") {
-      await ctx.reply(`⏳ 【${meta.label}】正在绘制中，马上就好，请稍等一下～`);
-      return true;
-    }
-    if (res.status !== "ok") {
-      await ctx.reply(
-        `😢 【${meta.label}】绘制失败：${res.error || res.status}（稍后可在 /affinity cg 中重试）`,
-      );
-      return true;
-    }
+      try {
+        const res = await deps.affinity.generateAffinityCg!({
+          telegramId: clickUserId,
+          displayName,
+          chatId,
+          isPrivate,
+          privacyMode,
+          milestoneKey,
+        });
 
-    const caption = `✨ 【${meta.label}】\n\n${res.cg.caption || ""}`.trim().slice(0, 1024);
-    const photoInput = res.cg.telegramFileId
-      ? res.cg.telegramFileId
-      : res.imageBytes
-        ? new InputFile(res.imageBytes, `affinity-cg-${milestoneKey}.png`)
-        : null;
-    if (!photoInput) {
-      await ctx.reply(`😢 未能读取到【${meta.label}】的图片文件，请稍后重试。`);
-      return true;
-    }
+        if (waitMsg) {
+          await ctx.api.deleteMessage(chatId, waitMsg.message_id).catch(() => {});
+        }
 
-    const sent = await ctx.replyWithPhoto(photoInput, { caption });
-    const largestPhoto = sent.photo?.at(-1);
-    if (largestPhoto?.file_id && !res.cg.telegramFileId) {
-      void deps.affinity
-        .saveAffinityCgTelegramFileId?.(res.cg.id, largestPhoto.file_id)
-        .catch(() => {});
-    }
+        if (res.status === "private_only") {
+          await ctx.api
+            .sendMessage(
+              chatId,
+              `🔒 【${meta.label}】已设为仅限私聊领取，请来私聊发 /affinity cg 领取哦～`,
+              threadId ? { message_thread_id: threadId } : undefined,
+            )
+            .catch(() => {});
+          return;
+        }
+        if (res.status === "already_generating") {
+          await ctx.api
+            .sendMessage(
+              chatId,
+              `⏳ 【${meta.label}】正在绘制中，马上就好，请稍等一下～`,
+              threadId ? { message_thread_id: threadId } : undefined,
+            )
+            .catch(() => {});
+          return;
+        }
+        if (res.status !== "ok") {
+          await ctx.api
+            .sendMessage(
+              chatId,
+              `😢 【${meta.label}】绘制失败：${res.error || res.status}（稍后可在 /affinity cg 中重试）`,
+              threadId ? { message_thread_id: threadId } : undefined,
+            )
+            .catch(() => {});
+          return;
+        }
+
+        const caption = `✨ 【${meta.label}】\n\n${res.cg.caption || ""}`.trim().slice(0, 1024);
+        const photoInput = res.cg.telegramFileId
+          ? res.cg.telegramFileId
+          : res.imageBytes
+            ? new InputFile(res.imageBytes, `affinity-cg-${milestoneKey}.png`)
+            : null;
+        if (!photoInput) {
+          await ctx.api
+            .sendMessage(
+              chatId,
+              `😢 未能读取到【${meta.label}】的图片文件，请稍后重试。`,
+              threadId ? { message_thread_id: threadId } : undefined,
+            )
+            .catch(() => {});
+          return;
+        }
+
+        const sent = await ctx.api.sendPhoto(chatId, photoInput, {
+          caption,
+          ...(threadId ? { message_thread_id: threadId } : {}),
+        });
+        const largestPhoto = sent.photo?.at(-1);
+        if (largestPhoto?.file_id && !res.cg.telegramFileId) {
+          void deps.affinity
+            .saveAffinityCgTelegramFileId?.(res.cg.id, largestPhoto.file_id)
+            .catch(() => {});
+        }
+      } catch (error) {
+        if (waitMsg) {
+          await ctx.api.deleteMessage(chatId, waitMsg.message_id).catch(() => {});
+        }
+        void deps.onLog?.({
+          level: "warn",
+          message: "Failed to deliver affinity CG to Telegram",
+          meta: { chatId, userId: clickUserId, milestoneKey, error: String(error) },
+        });
+        await ctx.api
+          .sendMessage(
+            chatId,
+            `😢 【${meta.label}】发送失败，请稍后发 /affinity cg 重新领取。`,
+            threadId ? { message_thread_id: threadId } : undefined,
+          )
+          .catch(() => {});
+      }
+    })();
+
     return true;
   };
 }

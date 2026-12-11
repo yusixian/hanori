@@ -135,6 +135,23 @@ export function ProfileAffinityPanel({
     void load();
   }, [load]);
 
+  // Auto-poll CG gallery every 5s while any CG is generating in PixAI queue.
+  const hasGeneratingCg = cgs.some((cg) => cg.status === "generating");
+  useEffect(() => {
+    if (!hasGeneratingCg) return;
+    const timer = setInterval(() => {
+      void client.api.bots[":botId"].affinities[":telegramId"].cgs
+        .$get({ param: { botId, telegramId: String(telegramId) } })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const json = await res.json();
+          if (json.ok) setCgs(json.data.cgs);
+        })
+        .catch(() => {});
+    }, 5_000);
+    return () => clearInterval(timer);
+  }, [hasGeneratingCg, botId, telegramId]);
+
   const applyPatch = async (patch: Record<string, unknown>) => {
     setSaving(true);
     setError(null);
@@ -331,13 +348,17 @@ export function ProfileAffinityPanel({
         return;
       }
       setCgs(json.data.cgs);
-      setCgNotice(
-        json.data.deliveredToTelegram
-          ? cgTargetChatId
-            ? t("affinity.cgGeneratedDeliveredGroup")
-            : t("affinity.cgGeneratedDelivered")
-          : t("affinity.cgGeneratedSaved"),
-      );
+      if (json.data.status === "generating") {
+        setCgNotice(t("affinity.cgQueued"));
+      } else {
+        setCgNotice(
+          json.data.deliveredToTelegram
+            ? cgTargetChatId
+              ? t("affinity.cgGeneratedDeliveredGroup")
+              : t("affinity.cgGeneratedDelivered")
+            : t("affinity.cgGeneratedSaved"),
+        );
+      }
     } catch {
       setError(t("affinity.cgGenerateFailed"));
     } finally {
