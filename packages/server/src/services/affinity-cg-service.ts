@@ -140,6 +140,7 @@ export class AffinityCgService {
     isPrivate: boolean;
     privacyMode?: UserPrivacyMode;
     milestoneKey: string;
+    allowWhenDisabled?: boolean;
   }): Promise<
     | {
         status: "ok";
@@ -162,7 +163,9 @@ export class AffinityCgService {
     const aiConfig = params.aiRuntime.config;
     const config = resolveAffinityConfig(aiConfig.affinityConfig);
     const cgCfg = config.cg!;
-    if (!config.enabled || !cgCfg.enabled) return { status: "disabled" };
+    if (!params.allowWhenDisabled && (!config.enabled || !cgCfg.enabled)) {
+      return { status: "disabled" };
+    }
     if (params.privacyMode === "off") return { status: "privacy_off" };
 
     const meta = getAffinityCgMilestoneMeta(params.milestoneKey);

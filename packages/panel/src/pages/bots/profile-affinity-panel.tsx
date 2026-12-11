@@ -65,6 +65,8 @@ export function ProfileAffinityPanel({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [cgs, setCgs] = useState<AffinityCgRecord[]>([]);
   const [unlockMilestoneKey, setUnlockMilestoneKey] = useState("close_50");
+  const [generatingMilestoneKey, setGeneratingMilestoneKey] = useState<string | null>(null);
+  const [cgNotice, setCgNotice] = useState<string | null>(null);
   const onSummaryChangeRef = useRef(onSummaryChange);
   onSummaryChangeRef.current = onSummaryChange;
 
@@ -102,7 +104,22 @@ export function ProfileAffinityPanel({
       setEvents(json.data.events);
       if (cgRes.ok) {
         const cgJson = await cgRes.json();
-        if (cgJson.ok) setCgs(cgJson.data.cgs);
+        if (cgJson.ok) {
+          setCgs(cgJson.data.cgs);
+          const unlockedKeys = new Set(
+            (cgJson.data.cgs as AffinityCgRecord[]).map((item) => item.milestoneKey),
+          );
+          const candidates = [
+            "close_50",
+            "bonded_80",
+            "max_100",
+            "overflow_1",
+            "overflow_2",
+            "overflow_3",
+          ];
+          const nextUnunlocked = candidates.find((k) => !unlockedKeys.has(k));
+          if (nextUnunlocked) setUnlockMilestoneKey(nextUnunlocked);
+        }
       }
     } catch {
       setError(t("affinity.loadFailed"));
@@ -268,6 +285,7 @@ export function ProfileAffinityPanel({
   const handleUnlockCg = async () => {
     setSaving(true);
     setError(null);
+    setCgNotice(null);
     try {
       const res = await client.api.bots[":botId"].affinities[":telegramId"].cgs.unlock.$post({
         param: { botId, telegramId: String(telegramId) },
@@ -279,10 +297,45 @@ export function ProfileAffinityPanel({
         return;
       }
       setCgs(json.data.cgs);
+      setCgNotice(
+        json.data.alreadyExisted ? t("affinity.cgAlreadyUnlocked") : t("affinity.cgUnlockedNotice"),
+      );
     } catch {
       setError(t("affinity.saveFailed"));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleGenerateCg = async (milestoneKey: string) => {
+    setGeneratingMilestoneKey(milestoneKey);
+    setError(null);
+    setCgNotice(null);
+    try {
+      const res = await client.api.bots[":botId"].affinities[":telegramId"].cgs[
+        ":milestoneKey"
+      ].generate.$post({
+        param: { botId, telegramId: String(telegramId), milestoneKey },
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setError(
+          "error" in json && typeof json.error === "string"
+            ? json.error
+            : t("affinity.cgGenerateFailed"),
+        );
+        return;
+      }
+      setCgs(json.data.cgs);
+      setCgNotice(
+        json.data.deliveredToTelegram
+          ? t("affinity.cgGeneratedDelivered")
+          : t("affinity.cgGeneratedSaved"),
+      );
+    } catch {
+      setError(t("affinity.cgGenerateFailed"));
+    } finally {
+      setGeneratingMilestoneKey(null);
     }
   };
 
@@ -659,12 +712,14 @@ export function ProfileAffinityPanel({
             </div>
           )}
         </div>
+        {cgNotice && <p className="text-success text-xs">{cgNotice}</p>}
         {cgs.length === 0 ? (
           <p className="text-muted-foreground text-xs">{t("affinity.noCgs")}</p>
         ) : (
           <div className="grid gap-2 sm:grid-cols-2">
             {cgs.map((cg) => {
               const meta = getAffinityCgMilestoneMeta(cg.milestoneKey);
+              const isGeneratingThis = generatingMilestoneKey === cg.milestoneKey;
               return (
                 <div
                   key={cg.id}
@@ -674,13 +729,32 @@ export function ProfileAffinityPanel({
                     <span className="font-medium">{meta.label}</span>
                     <div className="flex items-center gap-1">
                       <Badge variant="muted">{cg.status}</Badge>
+                      {canManage && cg.status !== "generating" && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-6 px-1.5 text-[11px]"
+                          disabled={saving || generatingMilestoneKey !== null}
+                          onClick={() => void handleGenerateCg(cg.milestoneKey)}
+                        >
+                          {isGeneratingThis ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-3 w-3" />
+                          )}
+                          {cg.status === "ready"
+                            ? t("affinity.sendCgToTelegram")
+                            : t("affinity.generateCgNow")}
+                        </Button>
+                      )}
                       {canManage && (
                         <Button
                           type="button"
                           size="sm"
                           variant="ghost"
                           className="h-6 px-1.5 text-[11px]"
-                          disabled={saving}
+                          disabled={saving || generatingMilestoneKey !== null}
                           onClick={() => void handleResetCg(cg.milestoneKey)}
                         >
                           <RotateCcw className="h-3 w-3" />

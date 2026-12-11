@@ -2,7 +2,7 @@ import path from "node:path";
 import { formatAffinitySection } from "@cos-tool-bot/bot";
 import type { Database } from "@cos-tool-bot/database";
 import { bots, peopleProfiles } from "@cos-tool-bot/database";
-import { resolveAffinityConfig } from "@cos-tool-bot/shared";
+import { getAffinityCgMilestoneMeta, resolveAffinityConfig } from "@cos-tool-bot/shared";
 import { zValidator } from "@hono/zod-validator";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
@@ -12,6 +12,7 @@ import { AffinityAiService } from "../services/affinity-ai-service.js";
 import { AffinityCgService } from "../services/affinity-cg-service.js";
 import { AffinityStore } from "../services/affinity-store.js";
 import { toAiConfigRuntime } from "../services/ai-config-runtime.js";
+import { tryDecrypt } from "../utils/crypto.js";
 
 const manualPatchSchema = z.object({
   scopeChatId: z.number().int().nullable().optional(),
@@ -72,7 +73,7 @@ export function affinityRoutes(db: Database, encryptionKey: string, logger?: Log
 
   async function loadBotConfig(botId: string) {
     const [bot] = await db
-      .select({ id: bots.id, aiConfig: bots.aiConfig })
+      .select({ id: bots.id, aiConfig: bots.aiConfig, encryptedToken: bots.encryptedToken })
       .from(bots)
       .where(eq(bots.id, botId))
       .limit(1);
@@ -361,6 +362,13 @@ export function affinityRoutes(db: Database, encryptionKey: string, logger?: Log
         const bot = await loadBotConfig(botId);
         if (!bot) return c.json({ ok: false as const, error: "Bot not found" }, 404);
         const { milestoneKey } = c.req.valid("json");
+        const before = await store.syncAndListCgs({
+          botId,
+          telegramId,
+          scopeChatId: null,
+          configInput: bot.aiConfig?.affinityConfig,
+        });
+        const alreadyExisted = before.cgs.some((item) => item.milestoneKey === milestoneKey);
         const cg = await store.unlockCgManually({
           botId,
           telegramId,
@@ -373,9 +381,115 @@ export function affinityRoutes(db: Database, encryptionKey: string, logger?: Log
           scopeChatId: null,
           configInput: bot.aiConfig?.affinityConfig,
         });
-        return c.json({ ok: true as const, data: { cg, cgs } });
+        return c.json({ ok: true as const, data: { cg, cgs, alreadyExisted } });
       },
     )
+    .post("/:botId/affinities/:telegramId/cgs/:milestoneKey/generate", async (c) => {
+      const botId = c.req.param("botId");
+      const telegramId = parseTelegramId(c.req.param("telegramId"));
+      const milestoneKey = c.req.param("milestoneKey");
+      if (telegramId === null) {
+        return c.json({ ok: false as const, error: "Invalid telegramId" }, 400);
+      }
+      const bot = await loadBotConfig(botId);
+      if (!bot) return c.json({ ok: false as const, error: "Bot not found" }, 404);
+      const aiRuntime = toAiConfigRuntime(bot.aiConfig, encryptionKey);
+      if (!aiRuntime?.activeProvider) {
+        return c.json({ ok: false as const, error: "Bot AI provider is not configured" }, 400);
+      }
+
+      const [profile] = await db
+        .select({
+          displayName: peopleProfiles.displayName,
+          firstName: peopleProfiles.firstName,
+          username: peopleProfiles.username,
+        })
+        .from(peopleProfiles)
+        .where(and(eq(peopleProfiles.botId, botId), eq(peopleProfiles.telegramId, telegramId)))
+        .limit(1);
+      const displayName =
+        profile?.displayName || profile?.firstName || profile?.username || `User ${telegramId}`;
+
+      await store.unlockCgManually({ botId, telegramId, scopeChatId: null, milestoneKey });
+      const res = await affinityCg.generateForUser({
+        botId,
+        aiRuntime,
+        telegramId,
+        displayName,
+        chatId: telegramId,
+        isPrivate: true,
+        privacyMode: "normal",
+        milestoneKey,
+        allowWhenDisabled: true,
+      });
+
+      const { cgs } = await store.syncAndListCgs({
+        botId,
+        telegramId,
+        scopeChatId: null,
+        configInput: bot.aiConfig?.affinityConfig,
+      });
+
+      if (res.status !== "ok") {
+        return c.json(
+          { ok: false as const, error: res.error || res.status, data: { cgs } },
+          res.status === "already_generating" ? 409 : 400,
+        );
+      }
+
+      // Best-effort deliver the generated CG photo directly to the user's Telegram private chat.
+      let deliveredToTelegram = false;
+      const botToken = bot.encryptedToken ? tryDecrypt(bot.encryptedToken, encryptionKey) : null;
+      if (botToken) {
+        try {
+          const meta = getAffinityCgMilestoneMeta(milestoneKey);
+          const caption = `✨ 【${meta.label}】\n\n${res.cg.caption || ""}`.trim().slice(0, 1024);
+          let tgRes: Response;
+          if (res.cg.telegramFileId) {
+            tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                chat_id: telegramId,
+                photo: res.cg.telegramFileId,
+                caption,
+              }),
+              signal: AbortSignal.timeout(30_000),
+            });
+          } else if (res.imageBytes) {
+            const form = new FormData();
+            form.append("chat_id", String(telegramId));
+            form.append("caption", caption);
+            form.append(
+              "photo",
+              new Blob([new Uint8Array(res.imageBytes)], { type: res.mimeType || "image/png" }),
+              `affinity-cg-${milestoneKey}.png`,
+            );
+            tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
+              method: "POST",
+              body: form,
+              signal: AbortSignal.timeout(30_000),
+            });
+          } else {
+            tgRes = new Response(null, { status: 400 });
+          }
+          if (tgRes.ok) {
+            deliveredToTelegram = true;
+            const tgJson = (await tgRes.json().catch(() => null)) as {
+              result?: { photo?: Array<{ file_id?: string }> };
+            } | null;
+            const fid = tgJson?.result?.photo?.at(-1)?.file_id;
+            if (fid && !res.cg.telegramFileId) {
+              await store.saveCgTelegramFileId(res.cg.id, fid);
+            }
+          }
+        } catch {
+          // Best-effort delivery; user can still view via /affinity cg.
+        }
+      }
+
+      return c.json({ ok: true as const, data: { cg: res.cg, cgs, deliveredToTelegram } });
+    })
     .post("/:botId/affinities/:telegramId/cgs/:milestoneKey/reset", async (c) => {
       const botId = c.req.param("botId");
       const telegramId = parseTelegramId(c.req.param("telegramId"));

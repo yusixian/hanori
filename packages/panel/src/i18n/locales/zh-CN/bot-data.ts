@@ -276,6 +276,13 @@ export const botData = {
     airdropCg: "空投解锁",
     resetCg: "重绘",
     noCgs: "暂未解锁任何纪念 CG。",
+    generateCgNow: "绘制并私聊发送",
+    sendCgToTelegram: "私聊发送",
+    cgUnlockedNotice: "已空投解锁！点下方卡片上的「绘制并私聊发送」即可立刻画好发给对方。",
+    cgAlreadyUnlocked: "该档位已解锁，点下方卡片上的「绘制并私聊发送」即可直接生成。",
+    cgGeneratedDelivered: "✨ CG 绘制完成，已私聊发送给对方！",
+    cgGeneratedSaved: "✨ CG 绘制完成并存入画册（对方尚未私聊 Bot，发 /affinity cg 可领取）。",
+    cgGenerateFailed: "绘制纪念 CG 失败，请检查生图后端配置。",
   },
   generationLibrary: {
     eyebrow: "生图素材",

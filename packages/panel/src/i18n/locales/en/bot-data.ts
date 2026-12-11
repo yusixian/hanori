@@ -277,6 +277,13 @@ export const botData = {
     airdropCg: "Airdrop unlock",
     resetCg: "Reset",
     noCgs: "No commemorative CGs unlocked yet.",
+    generateCgNow: "Draw & Send",
+    sendCgToTelegram: "Send to DM",
+    cgUnlockedNotice: "Unlocked! Click 'Draw & Send' below to generate and send it to the user.",
+    cgAlreadyUnlocked: "Already unlocked — click 'Draw & Send' below to generate it now.",
+    cgGeneratedDelivered: "CG generated and sent to the user's Telegram DM!",
+    cgGeneratedSaved: "CG generated and saved to gallery (user can view via /affinity cg).",
+    cgGenerateFailed: "Failed to generate commemorative CG.",
   },
   generationLibrary: {
     eyebrow: "Generation materials",
