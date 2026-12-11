@@ -180,6 +180,7 @@ export async function assembleAiReply(
           displayName: params.displayName,
           chatId: params.chatId,
           privacyMode: params.privacyMode,
+          forceRefresh: params.forceRefresh,
         }),
     };
   }

@@ -2,7 +2,9 @@ import type { AffinityCallbacks } from "@cos-tool-bot/shared";
 import { describe, expect, it, vi } from "vitest";
 import { createAffinityCommand } from "./affinity.js";
 
-function makeCtx(overrides: { userId?: number; chatId?: number; firstName?: string } = {}) {
+function makeCtx(
+  overrides: { userId?: number; chatId?: number; firstName?: string; match?: string } = {},
+) {
   const replies: string[] = [];
   return {
     replies,
@@ -12,6 +14,7 @@ function makeCtx(overrides: { userId?: number; chatId?: number; firstName?: stri
           ? { id: 1001, first_name: overrides.firstName ?? "Cosine" }
           : { id: overrides.userId, first_name: overrides.firstName ?? "Cosine" },
       chat: { id: overrides.chatId ?? -100123 },
+      match: overrides.match ?? "",
       reply: vi.fn(async (text: string) => {
         replies.push(text);
       }),
@@ -68,5 +71,22 @@ describe("createAffinityCommand", () => {
       vi.fn(),
     );
     expect(ctxDisabled.replies[0]).toContain("未开启");
+  });
+
+  it("forwards forceRefresh when invoked with refresh argument", async () => {
+    const getAffinityCard = vi.fn(async () => ({
+      status: "ok" as const,
+      cardText: "💗 好感度：88 / 100（偏爱）",
+    }));
+    const handler = createAffinityCommand({
+      affinity: {
+        getPromptContext: vi.fn(),
+        getAffinityCard,
+      },
+      privacy: { getMode: vi.fn(async () => "normal" as const) },
+    });
+    const { ctx } = makeCtx({ match: "refresh" });
+    await (handler as (c: unknown, next: () => Promise<void>) => Promise<void>)(ctx, vi.fn());
+    expect(getAffinityCard).toHaveBeenCalledWith(expect.objectContaining({ forceRefresh: true }));
   });
 });

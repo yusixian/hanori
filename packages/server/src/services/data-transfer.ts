@@ -58,7 +58,7 @@ function sanitizeAiConfig(config: Record<string, unknown>): Record<string, unkno
   }
   if (rest.webToolsConfig && typeof rest.webToolsConfig === "object") {
     const settings = { ...(rest.webToolsConfig as Record<string, unknown>) };
-    for (const key of ["search", "imageGeneration"]) {
+    for (const key of ["search", "imageGeneration", "renderer"]) {
       if (settings[key]) settings[key] = withoutKeys(settings[key]);
     }
     rest.webToolsConfig = settings;

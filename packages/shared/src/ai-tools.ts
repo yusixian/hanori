@@ -1,6 +1,9 @@
 import type { AgentExecutionConfig } from "./scheduled-tasks.js";
 import type { PixAIConfig } from "./pixai.js";
 
+export type WebRendererProvider = "none" | "crawl4ai" | "firecrawl" | "jina";
+export type WebRendererMode = "auto_fallback" | "always";
+
 export interface WebToolsConfig {
   enabled: boolean;
   /** Explicit hostnames/IPs that fetch_webpage may access on private networks. */
@@ -9,6 +12,13 @@ export interface WebToolsConfig {
     provider: "tavily" | "searxng" | "brave" | "custom";
     apiKey?: string;
     baseURL?: string;
+  };
+  renderer?: {
+    provider: WebRendererProvider;
+    mode?: WebRendererMode;
+    apiKey?: string;
+    baseURL?: string;
+    timeoutMs?: number;
   };
   imageGeneration?: {
     provider: "openai" | "custom" | "pixai";
@@ -27,6 +37,13 @@ export interface WebToolsConfigPublic {
     provider: "tavily" | "searxng" | "brave" | "custom";
     hasApiKey?: boolean;
     baseURL?: string;
+  };
+  renderer?: {
+    provider: WebRendererProvider;
+    mode?: WebRendererMode;
+    hasApiKey?: boolean;
+    baseURL?: string;
+    timeoutMs?: number;
   };
   imageGeneration?: {
     provider: "openai" | "custom" | "pixai";

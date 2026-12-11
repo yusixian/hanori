@@ -1,16 +1,27 @@
 import type { WebToolsConfig, WebToolsConfigPublic } from "../ai-tools.js";
 
 type SearchSettings = Omit<NonNullable<WebToolsConfig["search"]>, "apiKey">;
+type RendererSettings = Omit<NonNullable<WebToolsConfig["renderer"]>, "apiKey">;
 type ImageGenerationSettings = Omit<NonNullable<WebToolsConfig["imageGeneration"]>, "apiKey">;
 
 /** API keys for one save. A blank or missing key keeps the key already stored for that tool. */
 export interface WebToolsApiKeyInput {
   search?: string;
+  renderer?: string;
   imageGeneration?: string;
 }
 
 function searchSettings(search: SearchSettings): SearchSettings {
   return { provider: search.provider, baseURL: search.baseURL };
+}
+
+function rendererSettings(renderer: RendererSettings): RendererSettings {
+  return {
+    provider: renderer.provider,
+    ...(renderer.mode ? { mode: renderer.mode } : {}),
+    ...(renderer.baseURL ? { baseURL: renderer.baseURL } : {}),
+    ...(renderer.timeoutMs !== undefined ? { timeoutMs: renderer.timeoutMs } : {}),
+  };
 }
 
 function imageGenerationSettings(image: ImageGenerationSettings): ImageGenerationSettings {
@@ -37,6 +48,9 @@ function withApiKeys(
     search: config.search
       ? { ...searchSettings(config.search), apiKey: apiKeys.search }
       : undefined,
+    renderer: config.renderer
+      ? { ...rendererSettings(config.renderer), apiKey: apiKeys.renderer }
+      : undefined,
     imageGeneration: config.imageGeneration
       ? { ...imageGenerationSettings(config.imageGeneration), apiKey: apiKeys.imageGeneration }
       : undefined,
@@ -52,6 +66,9 @@ export function toWebToolsConfigPublic(
     trustedPrivateHosts: config.trustedPrivateHosts,
     search: config.search
       ? { ...searchSettings(config.search), hasApiKey: !!config.search.apiKey }
+      : undefined,
+    renderer: config.renderer
+      ? { ...rendererSettings(config.renderer), hasApiKey: !!config.renderer.apiKey }
       : undefined,
     imageGeneration: config.imageGeneration
       ? {
@@ -69,6 +86,7 @@ export function toWebToolsConfigUpdate(
   if (!config) return undefined;
   return withApiKeys(config, {
     search: suppliedApiKey(apiKeys.search),
+    renderer: suppliedApiKey(apiKeys.renderer),
     imageGeneration: suppliedApiKey(apiKeys.imageGeneration),
   });
 }
@@ -84,6 +102,7 @@ export function mergeWebToolsConfigUpdate(
   if (!update) return undefined;
   return withApiKeys(update, {
     search: suppliedApiKey(update.search?.apiKey) ?? current?.search?.apiKey,
+    renderer: suppliedApiKey(update.renderer?.apiKey) ?? current?.renderer?.apiKey,
     imageGeneration:
       suppliedApiKey(update.imageGeneration?.apiKey) ?? current?.imageGeneration?.apiKey,
   });

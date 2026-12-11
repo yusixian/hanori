@@ -990,6 +990,27 @@ export const aiSettings = {
       searxngHelp: "A self-hosted SearXNG instance is required. See",
       customHelp: "The custom API must implement a compatible POST /search endpoint.",
     },
+    renderer: {
+      title: "Dynamic Webpage Renderer (SPA / JS)",
+      description:
+        "Renders JS-heavy or SPA pages into clean Markdown when plain HTTP fetch hits an empty app shell or when the AI explicitly requests rendered output.",
+      providerAria: "Webpage renderer provider",
+      providerNone: "None (static HTTP fetch only)",
+      providerCrawl4ai: "Crawl4AI (Self-hosted, Recommended)",
+      providerFirecrawl: "Firecrawl (API / Self-hosted)",
+      providerJina: "Jina Reader (Zero-setup API)",
+      modeLabel: "Trigger Mode",
+      modeAria: "Webpage renderer trigger mode",
+      modeAutoFallback: "Auto fallback on SPA shell (Recommended)",
+      modeAlways: "Always render via backend",
+      crawl4aiHelp:
+        "Self-hosted Crawl4AI container URL (e.g. http://crawl4ai:11235 via docker-compose.crawl4ai.yml). API token is optional.",
+      firecrawlHelp:
+        "Leave empty to use https://api.firecrawl.dev, or point to your self-hosted Firecrawl URL.",
+      jinaHelp:
+        "Leave empty to use https://r.jina.ai. Works without an API key (higher rate limits with a key).",
+      apiKeyPlaceholder: "Optional API key / bearer token",
+    },
     image: {
       title: "Image Generation",
       providerAria: "Image generation provider",

@@ -182,6 +182,7 @@ export function BotAiSettingsPage() {
   const [embeddingApiKey, setEmbeddingApiKey] = useState("");
   const [webSearchApiKey, setWebSearchApiKey] = useState("");
   const [webImageApiKey, setWebImageApiKey] = useState("");
+  const [webRendererApiKey, setWebRendererApiKey] = useState("");
   const [mapGoogleApiKey, setMapGoogleApiKey] = useState("");
   const canManageBot = useCanManageBot();
   const [globalSelection, setGlobalSelection] = useState<GlobalAiSelection | null>(null);
@@ -384,6 +385,7 @@ export function BotAiSettingsPage() {
           setEngagementApiKey("");
           setWebSearchApiKey("");
           setWebImageApiKey("");
+          setWebRendererApiKey("");
           setMapGoogleApiKey("");
           setProviderApiKeys({});
           setTriggerWordsText(triggerText);
@@ -491,6 +493,7 @@ export function BotAiSettingsPage() {
       embeddingApiKey !== "" ||
       webSearchApiKey !== "" ||
       webImageApiKey !== "" ||
+      webRendererApiKey !== "" ||
       mapGoogleApiKey !== "" ||
       Object.keys(providerApiKeys).length > 0);
   const isSelectionDirty = Boolean(
@@ -652,6 +655,7 @@ export function BotAiSettingsPage() {
           providerApiKeys,
           webSearchApiKey,
           webImageApiKey,
+          webRendererApiKey,
           mapGoogleApiKey,
           embeddingApiKey,
           engagementApiKey,
@@ -715,6 +719,7 @@ export function BotAiSettingsPage() {
         setEngagementApiKey("");
         setWebSearchApiKey("");
         setWebImageApiKey("");
+        setWebRendererApiKey("");
         setMapGoogleApiKey("");
         setProviderApiKeys({});
         setExecutionConfig(nextExecution);
@@ -1539,8 +1544,10 @@ export function BotAiSettingsPage() {
                     config={webCfg}
                     searchApiKey={webSearchApiKey}
                     imageApiKey={webImageApiKey}
+                    rendererApiKey={webRendererApiKey}
                     onSearchApiKeyChange={setWebSearchApiKey}
                     onImageApiKeyChange={setWebImageApiKey}
+                    onRendererApiKeyChange={setWebRendererApiKey}
                     onUpdate={updateWebTools}
                   />
                 </SettingsDisclosureRow>

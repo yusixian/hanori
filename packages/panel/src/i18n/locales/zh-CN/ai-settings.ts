@@ -927,6 +927,25 @@ export const aiSettings = {
       searxngHelp: "需要自行部署 SearXNG 实例，详情请参阅",
       customHelp: "自定义 API 必须实现兼容的 POST /search 接口。",
     },
+    renderer: {
+      title: "动态网页渲染器（SPA / JS 渲染）",
+      description:
+        "当普通 HTTP 抓取遇到 React/Vue 空壳或需要执行 JS 时，通过可插拔渲染后端自动转为干净 Markdown。",
+      providerAria: "网页渲染后端",
+      providerNone: "不启用（仅普通 HTTP 抓取）",
+      providerCrawl4ai: "Crawl4AI（自托管，推荐）",
+      providerFirecrawl: "Firecrawl（云 API / 自托管）",
+      providerJina: "Jina Reader（零部署即用）",
+      modeLabel: "触发模式",
+      modeAria: "网页渲染触发模式",
+      modeAutoFallback: "SPA 空壳时自动回退（推荐）",
+      modeAlways: "始终使用渲染后端",
+      crawl4aiHelp:
+        "自托管 Crawl4AI 容器地址（如使用 docker-compose.crawl4ai.yml 时的 http://crawl4ai:11235），API Token 可留空。",
+      firecrawlHelp: "留空默认使用 https://api.firecrawl.dev，也可填写自托管 Firecrawl 地址。",
+      jinaHelp: "留空默认使用 https://r.jina.ai，免 Key 即可使用（配置 Key 可提升速率上限）。",
+      apiKeyPlaceholder: "可选 API 密钥 / Bearer Token",
+    },
     image: {
       title: "图片生成",
       providerAria: "图片生成服务商",

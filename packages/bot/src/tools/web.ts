@@ -188,6 +188,123 @@ interface CachedWebpage {
   text: string;
   url: string;
   isPlainText: boolean;
+  renderedVia?: "crawl4ai" | "firecrawl" | "jina";
+  challengeDetected?: boolean;
+}
+
+const DEFAULT_RENDERER_BASE_URLS = {
+  crawl4ai: "http://crawl4ai:11235",
+  firecrawl: "https://api.firecrawl.dev",
+  jina: "https://r.jina.ai",
+} as const;
+
+const DEFAULT_RENDERER_TIMEOUT_MS = 20_000;
+
+export function looksLikeSpaShell(rawHtml: string, extractedText: string): boolean {
+  if (extractedText.length >= 300) return false;
+  return /__NEXT_DATA__|__NUXT__|<div[^>]+id=["'](?:root|app|__next)["']|enable javascript|you need to enable javascript/i.test(
+    rawHtml,
+  );
+}
+
+export function detectChallengePage(text: string): boolean {
+  const sample = text.slice(0, 2000);
+  return /just a moment\.\.\.|verify you are human|checking your browser|cf-turnstile|enable javascript and cookies to continue|attention required!\s*\|\s*cloudflare/i.test(
+    sample,
+  );
+}
+
+async function renderPageViaProvider(
+  url: string,
+  renderer: NonNullable<WebToolsConfig["renderer"]>,
+  trustedHosts: string[] = [],
+): Promise<CachedWebpage> {
+  if (renderer.provider === "none") {
+    throw new Error("Web renderer is disabled");
+  }
+  if (isWebpageUrlBlocked(url, trustedHosts)) {
+    throw new Error("Access to this private/internal URL is not configured");
+  }
+
+  const provider = renderer.provider;
+  const baseURL = (renderer.baseURL?.trim() || DEFAULT_RENDERER_BASE_URLS[provider]).replace(
+    /\/+$/,
+    "",
+  );
+  const timeoutMs = renderer.timeoutMs ?? DEFAULT_RENDERER_TIMEOUT_MS;
+  const authHeaders: Record<string, string> = renderer.apiKey
+    ? { Authorization: `Bearer ${renderer.apiKey}` }
+    : {};
+
+  if (provider === "crawl4ai") {
+    const res = await fetch(`${baseURL}/crawl`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders },
+      body: JSON.stringify({ urls: [url] }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) throw new Error(`Crawl4AI error: HTTP ${res.status}`);
+    const data = (await res.json()) as {
+      results?: Array<{
+        markdown?: string | { fit_markdown?: string; raw_markdown?: string };
+        cleaned_html?: string;
+        metadata?: { title?: string };
+      }>;
+    };
+    const first = data.results?.[0];
+    const md =
+      typeof first?.markdown === "string"
+        ? first.markdown
+        : first?.markdown?.fit_markdown || first?.markdown?.raw_markdown || "";
+    const text = md.trim().slice(0, MAX_CACHED_TEXT_LENGTH);
+    return {
+      title: first?.metadata?.title?.trim() || url,
+      text,
+      url,
+      isPlainText: true,
+      renderedVia: "crawl4ai",
+      challengeDetected: detectChallengePage(text),
+    };
+  }
+
+  if (provider === "firecrawl") {
+    const res = await fetch(`${baseURL}/v1/scrape`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders },
+      body: JSON.stringify({ url, formats: ["markdown"] }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) throw new Error(`Firecrawl error: HTTP ${res.status}`);
+    const data = (await res.json()) as {
+      data?: { markdown?: string; metadata?: { title?: string } };
+    };
+    const text = (data.data?.markdown ?? "").trim().slice(0, MAX_CACHED_TEXT_LENGTH);
+    return {
+      title: data.data?.metadata?.title?.trim() || url,
+      text,
+      url,
+      isPlainText: true,
+      renderedVia: "firecrawl",
+      challengeDetected: detectChallengePage(text),
+    };
+  }
+
+  // Jina Reader (https://r.jina.ai/<url>)
+  const res = await fetch(`${baseURL}/${url}`, {
+    headers: { Accept: "text/markdown, text/plain", ...authHeaders },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) throw new Error(`Jina Reader error: HTTP ${res.status}`);
+  const raw = (await res.text()).trim().slice(0, MAX_CACHED_TEXT_LENGTH);
+  const titleMatch = raw.match(/^Title:\s*(.+)$/m) ?? raw.match(/^#\s+(.+)$/m);
+  return {
+    title: titleMatch?.[1]?.trim() || url,
+    text: raw,
+    url,
+    isPlainText: true,
+    renderedVia: "jina",
+    challengeDetected: detectChallengePage(raw),
+  };
 }
 
 function isPlainTextSource(url: string, contentType: string): boolean {
@@ -205,9 +322,16 @@ async function fetchFullPageContent(
   url: string,
   timeoutMs?: number,
   trustedHosts: string[] = [],
+  renderer?: WebToolsConfig["renderer"],
+  forceRender = false,
 ): Promise<CachedWebpage> {
   if (isWebpageUrlBlocked(url, trustedHosts)) {
     throw new Error("Access to this private/internal URL is not configured");
+  }
+
+  const rendererActive = Boolean(renderer && renderer.provider !== "none");
+  if (rendererActive && (forceRender || renderer?.mode === "always")) {
+    return renderPageViaProvider(url, renderer!, trustedHosts);
   }
 
   const res = await fetch(url, {
@@ -230,7 +354,13 @@ async function fetchFullPageContent(
   if (isPlainTextSource(url, contentType)) {
     const firstHeading = raw.match(/^#\s+(.+)$/m)?.[1]?.trim();
     const text = raw.trim().slice(0, MAX_CACHED_TEXT_LENGTH);
-    return { title: firstHeading || url, text, url, isPlainText: true };
+    return {
+      title: firstHeading || url,
+      text,
+      url,
+      isPlainText: true,
+      challengeDetected: detectChallengePage(text),
+    };
   }
 
   // Simple extraction: get title and main content text
@@ -267,7 +397,25 @@ async function fetchFullPageContent(
     .trim()
     .slice(0, MAX_CACHED_TEXT_LENGTH);
 
-  return { title, text, url, isPlainText: false };
+  if (
+    rendererActive &&
+    (renderer?.mode ?? "auto_fallback") === "auto_fallback" &&
+    looksLikeSpaShell(raw, text)
+  ) {
+    try {
+      return await renderPageViaProvider(url, renderer!, trustedHosts);
+    } catch {
+      // Fall back to static extraction when renderer is temporarily unavailable.
+    }
+  }
+
+  return {
+    title,
+    text,
+    url,
+    isPlainText: false,
+    challengeDetected: detectChallengePage(text),
+  };
 }
 
 export function sliceWebpageContent(
@@ -302,6 +450,13 @@ export function sliceWebpageContent(
     totalLength,
     truncated,
     nextOffset: truncated ? end : null,
+    ...(page.renderedVia ? { renderedVia: page.renderedVia } : {}),
+    ...(page.challengeDetected
+      ? {
+          challengeDetected: true,
+          notice: "目标页面触发了人机验证/反爬盾，未能读取正文，请如实告知用户。",
+        }
+      : {}),
   };
 }
 
@@ -367,26 +522,39 @@ export function createWebTools(options: WebToolsOptions): Record<string, Tool> {
 
   // Fetch webpage tool (always available when web tools enabled)
   const pageCache = new Map<string, CachedWebpage>();
+  const rendererConfigured = Boolean(config.renderer && config.renderer.provider !== "none");
   tools.fetch_webpage = tool({
-    description:
-      "获取网页正文内容（支持 HTML 与纯文本/Markdown 直读）。支持通过 offset 和 limit 分段读取长网页（默认 4000 字符，单次上限 8000 字符）；若返回 truncated=true，可传入 nextOffset 继续读取后续内容，同轮分页会自动复用缓存。",
+    description: rendererConfigured
+      ? "获取网页正文内容（支持 HTML、纯文本/Markdown 直读，以及已配置的浏览器 JS 渲染后端处理 SPA/播客文字稿）。支持通过 offset 和 limit 分段读取长网页（默认 4000 字符，上限 8000 字符）；必要时可传 render=true 强制走渲染后端。若 challengeDetected=true 表示遇到人机验证，应如实告知用户。"
+      : "获取网页正文内容（支持 HTML 与纯文本/Markdown 直读）。支持通过 offset 和 limit 分段读取长网页（默认 4000 字符，单次上限 8000 字符）；若返回 truncated=true，可传入 nextOffset 继续读取后续内容，同轮分页会自动复用缓存。",
     inputSchema: zodToAiSchema(
       z.object({
         url: z.string().describe("要获取内容的网页 URL"),
         offset: z.number().int().optional().describe("起始字符偏移量，默认 0"),
         limit: z.number().int().optional().describe("本次读取最大字符数，默认 4000，上限 8000"),
+        render: z
+          .boolean()
+          .optional()
+          .describe("可选：为 true 且已配置渲染后端时强制使用浏览器渲染抓取 SPA/动态页面"),
       }),
     ),
-    execute: async ({ url, offset, limit }) => {
+    execute: async ({ url, offset, limit, render }) => {
       try {
-        let cached = pageCache.get(url);
+        const cacheKey = `${render ? "render:" : ""}${url}`;
+        let cached = pageCache.get(cacheKey);
         if (!cached) {
-          cached = await fetchFullPageContent(url, fetchPageMs, config.trustedPrivateHosts);
+          cached = await fetchFullPageContent(
+            url,
+            fetchPageMs,
+            config.trustedPrivateHosts,
+            config.renderer,
+            render === true,
+          );
           if (pageCache.size >= MAX_CACHED_PAGES) {
             const oldestKey = pageCache.keys().next().value;
             if (oldestKey !== undefined) pageCache.delete(oldestKey);
           }
-          pageCache.set(url, cached);
+          pageCache.set(cacheKey, cached);
         }
         return sliceWebpageContent(cached, offset, limit);
       } catch (err) {

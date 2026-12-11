@@ -144,7 +144,7 @@ export const DEFAULT_AFFINITY_CONFIG: AffinityConfig = {
   },
   card: {
     enabled: true,
-    cooldownMinutes: 60,
+    cooldownMinutes: 5,
   },
   realtime: DEFAULT_AFFINITY_REALTIME_CONFIG,
 };
@@ -484,5 +484,6 @@ export interface AffinityCallbacks {
     displayName: string;
     chatId: number;
     privacyMode?: "normal" | "isolated" | "off";
+    forceRefresh?: boolean;
   }): Promise<AffinityCardResult>;
 }

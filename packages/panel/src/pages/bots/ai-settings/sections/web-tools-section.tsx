@@ -12,15 +12,19 @@ export function WebToolsSection({
   config,
   searchApiKey,
   imageApiKey,
+  rendererApiKey,
   onSearchApiKeyChange,
   onImageApiKeyChange,
+  onRendererApiKeyChange,
   onUpdate,
 }: {
   config: WebToolsConfigPublic;
   searchApiKey: string;
   imageApiKey: string;
+  rendererApiKey: string;
   onSearchApiKeyChange: (apiKey: string) => void;
   onImageApiKeyChange: (apiKey: string) => void;
+  onRendererApiKeyChange: (apiKey: string) => void;
   onUpdate: (updates: Partial<WebToolsConfigPublic>) => void;
 }) {
   const { t } = useTranslation("aiSettings");
@@ -213,6 +217,122 @@ export function WebToolsSection({
               </div>
               <p className="text-muted-foreground text-xs">{t("webTools.search.customHelp")}</p>
             </>
+          )}
+        </div>
+
+        {/* Webpage Renderer (Dynamic / SPA) */}
+        <div className="space-y-4 border-t pt-4">
+          <p className="text-muted-foreground text-xs font-medium tracking-wider uppercase">
+            {t("webTools.renderer.title")}
+          </p>
+          <p className="text-muted-foreground text-xs">{t("webTools.renderer.description")}</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">{t("common.provider")}</label>
+              <SelectMenu
+                className="border-input flex h-9 w-full rounded-md border bg-transparent px-3 py-1 text-sm disabled:opacity-50"
+                disabled={!config.enabled}
+                value={config.renderer?.provider ?? "none"}
+                onValueChange={(value) =>
+                  onUpdate({
+                    renderer: {
+                      ...config.renderer,
+                      provider: value as NonNullable<WebToolsConfigPublic["renderer"]>["provider"],
+                      mode: config.renderer?.mode ?? "auto_fallback",
+                    },
+                  })
+                }
+                ariaLabel={t("webTools.renderer.providerAria")}
+                options={[
+                  { value: "none", label: t("webTools.renderer.providerNone") },
+                  { value: "crawl4ai", label: t("webTools.renderer.providerCrawl4ai") },
+                  { value: "firecrawl", label: t("webTools.renderer.providerFirecrawl") },
+                  { value: "jina", label: t("webTools.renderer.providerJina") },
+                ]}
+              />
+            </div>
+
+            {(config.renderer?.provider ?? "none") !== "none" && (
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">{t("webTools.renderer.modeLabel")}</label>
+                <SelectMenu
+                  className="border-input flex h-9 w-full rounded-md border bg-transparent px-3 py-1 text-sm disabled:opacity-50"
+                  disabled={!config.enabled}
+                  value={config.renderer?.mode ?? "auto_fallback"}
+                  onValueChange={(value) =>
+                    onUpdate({
+                      renderer: {
+                        provider: config.renderer?.provider ?? "crawl4ai",
+                        ...config.renderer,
+                        mode: value as NonNullable<WebToolsConfigPublic["renderer"]>["mode"],
+                      },
+                    })
+                  }
+                  ariaLabel={t("webTools.renderer.modeAria")}
+                  options={[
+                    { value: "auto_fallback", label: t("webTools.renderer.modeAutoFallback") },
+                    { value: "always", label: t("webTools.renderer.modeAlways") },
+                  ]}
+                />
+              </div>
+            )}
+          </div>
+
+          {(config.renderer?.provider === "crawl4ai" ||
+            config.renderer?.provider === "firecrawl" ||
+            config.renderer?.provider === "jina") && (
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">{t("common.baseUrl")}</label>
+              <Input
+                disabled={!config.enabled}
+                value={config.renderer?.baseURL ?? ""}
+                onChange={(e) =>
+                  onUpdate({
+                    renderer: {
+                      provider: config.renderer?.provider ?? "crawl4ai",
+                      ...config.renderer,
+                      baseURL: e.target.value,
+                    },
+                  })
+                }
+                placeholder={
+                  config.renderer?.provider === "crawl4ai"
+                    ? "http://crawl4ai:11235"
+                    : config.renderer?.provider === "firecrawl"
+                      ? "https://api.firecrawl.dev"
+                      : "https://r.jina.ai"
+                }
+              />
+              <p className="text-muted-foreground text-xs">
+                {config.renderer?.provider === "crawl4ai"
+                  ? t("webTools.renderer.crawl4aiHelp")
+                  : config.renderer?.provider === "firecrawl"
+                    ? t("webTools.renderer.firecrawlHelp")
+                    : t("webTools.renderer.jinaHelp")}
+              </p>
+            </div>
+          )}
+
+          {(config.renderer?.provider === "crawl4ai" ||
+            config.renderer?.provider === "firecrawl" ||
+            config.renderer?.provider === "jina") && (
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">
+                {t("common.apiKey")}{" "}
+                {config.renderer?.hasApiKey && t("common.configuredParenthetical")}
+              </label>
+              <Input
+                type="password"
+                disabled={!config.enabled}
+                value={rendererApiKey}
+                onChange={(e) => onRendererApiKeyChange(e.target.value)}
+                placeholder={
+                  config.renderer?.hasApiKey
+                    ? t("providers.keepKeyPlaceholder")
+                    : t("webTools.renderer.apiKeyPlaceholder")
+                }
+              />
+            </div>
           )}
         </div>
 

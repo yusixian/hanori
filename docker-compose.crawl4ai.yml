@@ -1,0 +1,23 @@
+# Optional Crawl4AI sidecar for JS-rendered webpage fetching (#33).
+# Usage alongside docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.crawl4ai.yml up -d
+# Then configure AI Settings -> Web Tools -> Dynamic Webpage Renderer:
+#   Provider: Crawl4AI
+#   Base URL: http://crawl4ai:11235
+
+services:
+  crawl4ai:
+    image: unclecode/crawl4ai:latest
+    restart: unless-stopped
+    shm_size: 1g
+    environment:
+      - MAX_CONCURRENT_TASKS=2
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11235/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3

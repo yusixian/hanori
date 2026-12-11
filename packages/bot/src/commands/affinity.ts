@@ -27,12 +27,16 @@ export function createAffinityCommand(
       ctx.from?.username ||
       `User ${userId}`;
 
+    const arg = typeof ctx.match === "string" ? ctx.match.trim().toLowerCase() : "";
+    const forceRefresh = arg === "refresh" || arg === "new" || arg === "刷新";
+
     const privacyMode = deps.privacy ? await deps.privacy.getMode(userId) : "normal";
     const result = await deps.affinity.getAffinityCard({
       telegramId: userId,
       displayName,
       chatId,
       privacyMode,
+      ...(forceRefresh ? { forceRefresh: true } : {}),
     });
 
     if (result.status === "disabled") {

@@ -309,6 +309,7 @@ export class AffinityAiService {
     displayName: string;
     chatId: number;
     privacyMode?: UserPrivacyMode;
+    forceRefresh?: boolean;
   }): Promise<AffinityCardResult> {
     const aiConfig = params.aiRuntime.config;
     const config = resolveAffinityConfig(aiConfig.affinityConfig);
@@ -330,13 +331,25 @@ export class AffinityAiService {
 
     const now = this.now();
     const cooldownMs = config.card.cooldownMinutes * 60 * 1000;
-    // Ignore legacy plain cached cards that predate the numeric score + progress bar format.
+    const generatedAtMs = record.lastCardGeneratedAt
+      ? new Date(record.lastCardGeneratedAt).getTime()
+      : 0;
+    const interactedAfterCard =
+      record.lastInteractedAt !== null &&
+      new Date(record.lastInteractedAt).getTime() > generatedAtMs;
+    const updatedAfterCard =
+      record.updatedAt !== null && new Date(record.updatedAt).getTime() > generatedAtMs;
+    const expectedScoreMarker = `好感度：${record.score} / 100`;
+    // Ignore stale cached cards when score changed, new interaction happened, or user requested refresh.
     if (
+      !params.forceRefresh &&
       record.cachedCardText &&
-      record.cachedCardText.includes("好感度：") &&
-      record.lastCardGeneratedAt &&
+      record.cachedCardText.includes(expectedScoreMarker) &&
+      generatedAtMs > 0 &&
       cooldownMs > 0 &&
-      now.getTime() - new Date(record.lastCardGeneratedAt).getTime() < cooldownMs
+      now.getTime() - generatedAtMs < cooldownMs &&
+      !interactedAfterCard &&
+      !updatedAfterCard
     ) {
       return {
         status: "ok",

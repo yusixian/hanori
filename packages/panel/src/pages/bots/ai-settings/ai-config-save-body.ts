@@ -28,6 +28,7 @@ export interface AiConfigSaveInput {
   providerApiKeys: Record<string, string>;
   webSearchApiKey: string;
   webImageApiKey: string;
+  webRendererApiKey?: string;
   mapGoogleApiKey?: string;
   embeddingApiKey: string;
   engagementApiKey?: string;
@@ -91,6 +92,7 @@ export function buildAiConfigSaveBody(input: AiConfigSaveInput): AiConfigSaveBod
     webToolsConfig: toWebToolsConfigUpdate(config.webToolsConfig, {
       search: webSearchApiKey,
       imageGeneration: webImageApiKey,
+      renderer: input.webRendererApiKey,
     }),
     mapToolsConfig: toMapToolsConfigUpdate(config.mapToolsConfig, input.mapGoogleApiKey),
     imageGenerationReceiptConfig: config.imageGenerationReceiptConfig,

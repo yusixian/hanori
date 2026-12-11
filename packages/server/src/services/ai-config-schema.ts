@@ -186,6 +186,15 @@ export const aiConfigSchema = z
             baseURL: z.string().optional(),
           })
           .optional(),
+        renderer: z
+          .object({
+            provider: z.enum(["none", "crawl4ai", "firecrawl", "jina"]),
+            mode: z.enum(["auto_fallback", "always"]).optional(),
+            apiKey: z.string().optional(),
+            baseURL: z.string().trim().max(512).optional(),
+            timeoutMs: z.number().int().min(3_000).max(60_000).optional(),
+          })
+          .optional(),
         imageGeneration: z
           .object({
             provider: z.enum(["openai", "custom", "pixai"]),
