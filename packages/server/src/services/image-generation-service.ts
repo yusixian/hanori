@@ -1435,14 +1435,41 @@ export class ImageGenerationService implements ImageGenerationPort {
     botId: string;
     prompt: string;
   }): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
-    const candidates = (["mcp_pixai", "mcp_openai", "mcp_gemini"] as const).filter(
+    const config = await this.getConfig(input.botId);
+    const route = config.routes.find((candidate) => candidate.purpose === "anime_illustration");
+    const preferred = route?.defaultBackendId;
+    const baseOrder = (["mcp_pixai", "mcp_openai", "mcp_gemini"] as const).filter(
       (provider) => provider === "mcp_pixai" || Boolean(this.backends[provider]?.endpoint),
     );
+    const candidates =
+      preferred && (baseOrder as readonly string[]).includes(preferred)
+        ? [preferred as (typeof baseOrder)[number], ...baseOrder.filter((p) => p !== preferred)]
+        : baseOrder;
+
     let lastError: unknown;
     for (const provider of candidates) {
       const backend = this.backend(provider);
       try {
-        const prepared = await backend.adapter.prepareGeneration({ prompt: input.prompt });
+        const binding = route
+          ? this.routeBackends(route).find((item) => item.backendId === provider && item.enabled)
+          : undefined;
+        const presets = await this.listPresetsForConfig(
+          config,
+          false,
+          "anime_illustration",
+          provider,
+          false,
+        );
+        const presetKey =
+          binding?.defaultPresetKey ??
+          (provider === (route?.defaultBackendId ?? "mcp_pixai")
+            ? route?.defaultPresetKey
+            : undefined) ??
+          presets[0]?.key;
+        const prepared = await backend.adapter.prepareGeneration({
+          ...(presetKey ? { presetKey } : {}),
+          prompt: input.prompt,
+        });
         const operation = await backend.adapter.startGeneration(prepared.planId, randomUUID());
         const deadline = Date.now() + 4 * 60_000;
         let state = normalizeImageOperationState(operation);
