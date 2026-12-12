@@ -7,6 +7,7 @@ description: 各版本的新功能、修复记录与升级注意事项。
 
 ## 已发布版本
 
+- [v0.33.6：思维链与中途语言纠偏草稿防泄漏增强](/docs/changelog/v0.33.6) — 自动拦截模型在正文中先用英文起草再插入 `(Wait—I should write in Chinese...)` 自我纠偏重写的废弃草稿，并补全 `<thinking>`、孤立闭合 `</think>` 与未闭合 `<think>` 过滤盲区。
 - [v0.33.5：上游 402 额度不足直切备用模型、报错脱敏与默认输出上限](/docs/changelog/v0.33.5) — 遇到 HTTP `402` 或额度/限额不足时跳过无效重试直接切换备用模型；对外聊天报错隐藏上游计费/Key 管理链接（后台日志仍保留完整原文）；未配置 `maxTokens` 时默认 `8192`，避免 OpenRouter 按 `65536` 预扣额度误触 402。
 - [v0.33.4：`/affinity` 双层心意槽卡片升级与实验性 HTML 小卡片入口修复](/docs/changelog/v0.33.4) — `/affinity` 文本卡片升级为 Telegram 原生引用卡片头与双层心意槽（总阶心心 + 当前阶段/满级溢出精确胶囊条）；将实验性 HTML 互动小卡片开关移至「工具与能力」并修复 `sendWidget` 参数与私聊工具引导。
 - [v0.33.3：个人常驻好感度条开关（默认关闭）与 PixAI 生图防误切 GPT 修复](/docs/changelog/v0.33.3) — 回复末尾好感度条改为用户级 opt-in 开关（默认关闭），支持 `/affinity badge on|off` 随时切换；同时修复 PixAI 内部生图 `wait_for_result` 超时参数过大导致轮询失败并误向 GPT Image 提交待审批任务的问题。
