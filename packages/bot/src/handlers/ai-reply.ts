@@ -1344,6 +1344,8 @@ export function createAiReplyHandler(
       });
   }
 
+  const DEFAULT_MAX_OUTPUT_TOKENS = 8_192;
+
   function recoverySelection(
     selection: import("./ai-selection.js").ResolvedAiSelection,
   ): RecoverySelection {
@@ -1353,7 +1355,7 @@ export function createAiReplyHandler(
       providerId: selection.providerId,
       providerFormat: selection.providerRuntime.providerFormat,
       temperature: selection.modelEntry?.temperature,
-      maxTokens: selection.modelEntry?.maxTokens,
+      maxTokens: selection.modelEntry?.maxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
       providerOptions: buildModelProviderOptions(
         selection.modelEntry,
         selection.providerRuntime.providerFormat,
@@ -1384,7 +1386,7 @@ export function createAiReplyHandler(
           modelId: selection.modelId,
           providerId: selection.providerId,
           temperature: selection.modelEntry?.temperature,
-          maxTokens: selection.modelEntry?.maxTokens,
+          maxTokens: selection.modelEntry?.maxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
           providerOptions: buildModelProviderOptions(
             selection.modelEntry,
             selection.providerRuntime.providerFormat,
@@ -3082,7 +3084,7 @@ export function createAiReplyHandler(
           toolChoice,
           abortSignal: AbortSignal.any([perStepAbort.signal, providerAbort.signal]),
           temperature: modelEntry?.temperature,
-          maxOutputTokens: modelEntry?.maxTokens,
+          maxOutputTokens: modelEntry?.maxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
           providerOptions: buildModelProviderOptions(
             modelEntry,
             currentProviderRuntime.providerFormat,
@@ -3766,9 +3768,8 @@ export function createAiReplyHandler(
           meta: { chatId, userId, error: err },
         });
         diagnostic({ stage: "recovery", outcome: "started" });
-        const errorReply = `AI 回复时出错:\n${
-          modelTimedOut && errMsg === "terminated" ? "AI 服务响应超时，请稍后重试。" : errMsg
-        }`;
+        const userFacingErrMsg = formatUserFacingAiError(errMsg, modelTimedOut);
+        const errorReply = `AI 回复时出错:\n${userFacingErrMsg}`;
         let recovered = false;
         try {
           recovered = (await ctx.resolveWait(errorReply)) !== undefined;
@@ -4060,7 +4061,7 @@ export function createAiReplyHandler(
               meta: { chatId, userId, error, ...executionCoordinator.stats },
             });
             try {
-              await ctx.resolveWait(`AI 回复时出错:\n${message}`);
+              await ctx.resolveWait(`AI 回复时出错:\n${formatUserFacingAiError(message, false)}`);
             } catch {
               // The turn already failed before normal delivery fallbacks were available.
             }
@@ -4243,4 +4244,17 @@ export function createAiReplyHandler(
       profileObserver?.waitForIdle(userId) ?? Promise.resolve(),
     destroy,
   };
+}
+
+const USER_FACING_CREDIT_ERROR_RE =
+  /requires more credits|insufficient credits|fewer max_tokens|adjust the key's total limit|credit limit|quota exceeded|payment required/i;
+
+function formatUserFacingAiError(errMsg: string, modelTimedOut: boolean): string {
+  if (modelTimedOut && errMsg === "terminated") {
+    return "AI 服务响应超时，请稍后重试。";
+  }
+  if (USER_FACING_CREDIT_ERROR_RE.test(errMsg)) {
+    return "AI 服务当前额度不足或单次输出上限过高，请稍后重试或联系管理员检查配置。";
+  }
+  return errMsg.replace(/https?:\/\/\S*\/keys\/[a-zA-Z0-9_-]{12,}\S*/g, "[redacted-url]");
 }

@@ -513,6 +513,32 @@ describe("model recovery request boundary", () => {
     expect(textDeltas).toEqual(["recovered!"]);
   });
 
+  it("switches immediately to fallback on HTTP 402 credit limit error without retrying primary", async () => {
+    const primary = vi.fn<Model["doGenerate"]>().mockRejectedValue(
+      new APICallError({
+        message:
+          "This request requires more credits, or fewer max_tokens. You requested up to 65536 tokens, but can only afford 65196.",
+        url: "https://openrouter.ai/api/v1/chat/completions",
+        requestBodyValues: {},
+        statusCode: 402,
+      }),
+    );
+    const fallback = vi.fn<Model["doGenerate"]>().mockResolvedValue(success);
+
+    const recovery = createModelRecovery({
+      primary: selection("openrouter-primary", primary),
+      fallback: selection("backup-model", fallback),
+      config: {
+        maxRetries: 2,
+        fallback: { providerId: "provider", modelId: "backup-model" },
+      },
+    });
+
+    await expect(recovery.model.doGenerate({ prompt: [] })).resolves.toBe(success);
+    expect(primary).toHaveBeenCalledTimes(1);
+    expect(fallback).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     "Network connection lost.",
     "分组 default 下模型 gpt-6.1 无可用渠道（distributor）",

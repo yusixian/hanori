@@ -32,6 +32,15 @@ export interface RecoverySelection {
 const GATEWAY_TRANSIENT_ERROR_RE =
   /high demand|overloaded|temporarily unavailable|service unavailable|bad gateway|gateway timeout|rate limit|too many requests|try again later|network connection lost|connection reset|socket hang up|无可用渠道|负载已饱和|通道不可用|\b(?:429|502|503|504)\b/i;
 
+const CREDIT_OR_QUOTA_EXHAUSTED_RE =
+  /requires more credits|insufficient credits|fewer max_tokens|adjust the key's total limit|credit limit|quota exceeded|payment required/i;
+
+function isFallbackOnlyError(error: unknown): boolean {
+  const message = extractErrorMessage(error);
+  if (APICallError.isInstance(error) && error.statusCode === 402) return true;
+  return message !== "" && CREDIT_OR_QUOTA_EXHAUSTED_RE.test(message);
+}
+
 function extractErrorMessage(error: unknown): string {
   if (typeof error === "string") return error;
   if (error instanceof Error) return error.message;
@@ -148,13 +157,24 @@ export function createModelRecovery(options: {
     stage: "model" | "tool_parameters",
     signal?: AbortSignal,
   ) {
-    if (
-      signal?.aborted ||
-      options.signal?.aborted ||
-      exposed ||
-      (stage === "model" && !retryable(error))
-    ) {
+    if (signal?.aborted || options.signal?.aborted || exposed) {
       log("stopped", exposed ? "partial_stream" : stage, error);
+      return false;
+    }
+    if (stage === "model" && isFallbackOnlyError(error)) {
+      if (!switched && alternate) {
+        const failedSelection = current;
+        current = alternate;
+        switched = true;
+        options.onSelectionChange?.(current);
+        log("fallback", stage, error, failedSelection);
+        return true;
+      }
+      log("stopped", stage, error);
+      return false;
+    }
+    if (stage === "model" && !retryable(error)) {
+      log("stopped", stage, error);
       return false;
     }
     if (remaining > 0) {
