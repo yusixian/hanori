@@ -967,6 +967,142 @@ describe("projectPixaiPreset", () => {
   });
 });
 
+describe("renderInternalImage", () => {
+  it("polls with 10_000ms and falls back to getGeneration when waitForGeneration throws", async () => {
+    const dependencies = createDependencies();
+    const pixai = {
+      ...dependencies.pixai,
+      listPresets: vi.fn().mockResolvedValue([{ key: "t3-portrait", name: "T3 Portrait" }]),
+      prepareGeneration: vi.fn().mockResolvedValue({
+        planId: "plan-1",
+        approvalRequired: false,
+        value: {},
+      }),
+      startGeneration: vi.fn().mockResolvedValue({
+        operationId: "op-1",
+        state: "queued",
+        value: {},
+      }),
+      waitForGeneration: vi.fn().mockRejectedValue(new Error("TOOL_CALL_FAILED")),
+      getGeneration: vi.fn().mockResolvedValue({
+        operationId: "op-1",
+        state: "succeeded",
+        value: {},
+      }),
+      getGenerationResult: vi.fn().mockResolvedValue({
+        operation: { operationId: "op-1", state: "succeeded", value: {} },
+        images: [{ data: "iVBORw0KGgo=", mimeType: "image/png" }],
+        resourceLinks: [],
+      }),
+    };
+    const artifacts = {
+      ...dependencies.artifacts,
+      readInline: vi.fn().mockReturnValue({
+        bytes: Uint8Array.from([0x89, 0x50, 0x4e, 0x47]),
+        mimeType: "image/png",
+        source: "inline" as const,
+      }),
+    };
+    const service = new ImageGenerationService({
+      db: { select: () => query([]) } as unknown as Database,
+      usageGovernor: dependencies.usageGovernor as never,
+      pixai: pixai as never,
+      artifacts: artifacts as never,
+      delivery: { deliver: vi.fn() },
+      logger: dependencies.logger as never,
+    });
+
+    const image = await service.renderInternalImage({ botId: BOT_ID, prompt: "anime cg" });
+    expect(image?.mimeType).toBe("image/png");
+    expect(pixai.waitForGeneration).toHaveBeenCalledWith("op-1", 10_000);
+    expect(pixai.getGeneration).toHaveBeenCalledWith("op-1");
+  });
+
+  it("never falls back to mcp_openai after mcp_pixai has already started a generation", async () => {
+    const dependencies = createDependencies();
+    const pixai = {
+      ...dependencies.pixai,
+      listPresets: vi.fn().mockResolvedValue([{ key: "t3-portrait", name: "T3 Portrait" }]),
+      prepareGeneration: vi.fn().mockResolvedValue({
+        planId: "plan-1",
+        approvalRequired: false,
+        value: {},
+      }),
+      startGeneration: vi.fn().mockResolvedValue({
+        operationId: "op-1",
+        state: "failed",
+        value: {},
+      }),
+    };
+    const openaiAdapter = {
+      listPresets: vi.fn().mockResolvedValue([{ key: "gpt-2.5", name: "GPT Image" }]),
+      prepareGeneration: vi.fn().mockResolvedValue({
+        planId: "plan-gpt",
+        approvalRequired: true,
+        value: {},
+      }),
+      startGeneration: vi.fn(),
+    };
+    const service = new ImageGenerationService({
+      db: { select: () => query([]) } as unknown as Database,
+      usageGovernor: dependencies.usageGovernor as never,
+      pixai: pixai as never,
+      artifacts: dependencies.artifacts as never,
+      backends: {
+        mcp_openai: {
+          adapter: openaiAdapter as never,
+          artifacts: dependencies.artifacts as never,
+          endpoint: "https://mcp.example.com/openai",
+        },
+      },
+      delivery: { deliver: vi.fn() },
+      logger: { ...dependencies.logger, debug: vi.fn() } as never,
+    });
+
+    const image = await service.renderInternalImage({ botId: BOT_ID, prompt: "anime cg" });
+    expect(image).toBeNull();
+    expect(openaiAdapter.prepareGeneration).not.toHaveBeenCalled();
+    expect(openaiAdapter.startGeneration).not.toHaveBeenCalled();
+  });
+
+  it("skips a fallback backend whose prepareGeneration requires owner approval", async () => {
+    const dependencies = createDependencies();
+    const pixai = {
+      ...dependencies.pixai,
+      listPresets: vi.fn().mockResolvedValue([]),
+      prepareGeneration: vi.fn().mockRejectedValue(new Error("NOT_CONNECTED")),
+    };
+    const openaiAdapter = {
+      listPresets: vi.fn().mockResolvedValue([{ key: "gpt-2.5", name: "GPT Image" }]),
+      prepareGeneration: vi.fn().mockResolvedValue({
+        planId: "plan-gpt",
+        approvalRequired: true,
+        value: {},
+      }),
+      startGeneration: vi.fn(),
+    };
+    const service = new ImageGenerationService({
+      db: { select: () => query([]) } as unknown as Database,
+      usageGovernor: dependencies.usageGovernor as never,
+      pixai: pixai as never,
+      artifacts: dependencies.artifacts as never,
+      backends: {
+        mcp_openai: {
+          adapter: openaiAdapter as never,
+          artifacts: dependencies.artifacts as never,
+          endpoint: "https://mcp.example.com/openai",
+        },
+      },
+      delivery: { deliver: vi.fn() },
+      logger: { ...dependencies.logger, debug: vi.fn() } as never,
+    });
+
+    const image = await service.renderInternalImage({ botId: BOT_ID, prompt: "anime cg" });
+    expect(image).toBeNull();
+    expect(openaiAdapter.startGeneration).not.toHaveBeenCalled();
+  });
+});
+
 function deepContains(value: unknown, expected: string, seen = new Set<unknown>()): boolean {
   if (value === expected) return true;
   if (!value || typeof value !== "object" || seen.has(value)) return false;

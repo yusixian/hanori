@@ -1437,18 +1437,29 @@ export class ImageGenerationService implements ImageGenerationPort {
   }): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
     const config = await this.getConfig(input.botId);
     const route = config.routes.find((candidate) => candidate.purpose === "anime_illustration");
+    const mcpProviders = new Set<ImageProviderRoute>(["mcp_pixai", "mcp_openai", "mcp_gemini"]);
+    const enabledRouteProviders = route
+      ? this.routeBackends(route)
+          .filter(
+            (binding) =>
+              binding.enabled &&
+              mcpProviders.has(binding.backendId) &&
+              this.isMcpBackendAvailable(binding.backendId),
+          )
+          .map((binding) => binding.backendId)
+      : [];
+    const baseOrder: ImageProviderRoute[] =
+      enabledRouteProviders.length > 0 ? enabledRouteProviders : ["mcp_pixai"];
     const preferred = route?.defaultBackendId;
-    const baseOrder = (["mcp_pixai", "mcp_openai", "mcp_gemini"] as const).filter(
-      (provider) => provider === "mcp_pixai" || Boolean(this.backends[provider]?.endpoint),
-    );
     const candidates =
-      preferred && (baseOrder as readonly string[]).includes(preferred)
-        ? [preferred as (typeof baseOrder)[number], ...baseOrder.filter((p) => p !== preferred)]
+      preferred && baseOrder.includes(preferred)
+        ? [preferred, ...baseOrder.filter((p) => p !== preferred)]
         : baseOrder;
 
     let lastError: unknown;
     for (const provider of candidates) {
       const backend = this.backend(provider);
+      let operationStarted = false;
       try {
         const binding = route
           ? this.routeBackends(route).find((item) => item.backendId === provider && item.enabled)
@@ -1470,7 +1481,15 @@ export class ImageGenerationService implements ImageGenerationPort {
           ...(presetKey ? { presetKey } : {}),
           prompt: input.prompt,
         });
+        if (prepared.approvalRequired) {
+          this.logger.warn(
+            { provider, botId: input.botId, presetKey },
+            "Internal MCP image render skipped backend requiring owner approval",
+          );
+          continue;
+        }
         const operation = await backend.adapter.startGeneration(prepared.planId, randomUUID());
+        operationStarted = true;
         const deadline = Date.now() + 10 * 60_000;
         let state = normalizeImageOperationState(operation);
         let consecutivePollErrors = 0;
@@ -1479,10 +1498,21 @@ export class ImageGenerationService implements ImageGenerationPort {
             throw new Error(`Image provider ${provider} ended with state: ${state}`);
           }
           try {
-            const polled = await backend.adapter.waitForGeneration(operation.operationId, 15_000);
+            const polled = await backend.adapter.waitForGeneration(operation.operationId, 10_000);
             state = normalizeImageOperationState(polled);
             consecutivePollErrors = 0;
           } catch (pollError) {
+            try {
+              const snapshot = await backend.adapter.getGeneration(operation.operationId);
+              state = normalizeImageOperationState(snapshot);
+              consecutivePollErrors = 0;
+              if (state !== "succeeded") {
+                await new Promise((resolve) => setTimeout(resolve, 3_000));
+              }
+              continue;
+            } catch {
+              // Fall through to transient backoff below.
+            }
             consecutivePollErrors++;
             this.logger.warn(
               {
@@ -1513,9 +1543,12 @@ export class ImageGenerationService implements ImageGenerationPort {
       } catch (error) {
         lastError = error;
         this.logger.warn(
-          { error, provider, botId: input.botId },
-          "Internal MCP image render failed; trying next backend",
+          { error, provider, botId: input.botId, operationStarted },
+          operationStarted
+            ? "Internal MCP image render failed after starting generation; not falling back to another provider"
+            : "Internal MCP image render failed; trying next backend",
         );
+        if (operationStarted) break;
       }
     }
     if (lastError && candidates.length > 0) {
