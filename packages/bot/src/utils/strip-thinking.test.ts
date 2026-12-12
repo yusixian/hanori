@@ -25,12 +25,12 @@ describe("stripThinkingContent", () => {
     expect(logger).toHaveBeenCalledWith(expect.objectContaining({ pattern: "unclosed-<think>" }));
   });
 
-  it("strips aborted English draft and self-correction restart line before Chinese reply", () => {
+  it("strips aborted English draft and italicized self-correction restart line before Chinese reply", () => {
     const logger = vi.fn();
     const leaked = [
       "I checked—both JURA and KRUPS are officially sold in Japan.",
       "1. JURA ENA 8: ¥168,000",
-      "(Wait—I should write in Chinese since the user asked in Chinese! Let me reply in natural Chinese.)",
+      "*(Wait—I should write in Chinese since the user asked in Chinese! Let me reply in natural Chinese.)*",
       "查好啦 Hannes～JURA 和 KRUPS 日本官方都有卖👇",
       "1. JURA（优瑞）：¥168,000",
     ].join("\n");

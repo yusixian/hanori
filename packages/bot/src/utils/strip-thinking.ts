@@ -32,9 +32,9 @@ const ORPHAN_CLOSE_TAG_RE = /<\/(?:think|thinking|thought|reasoning)>/i;
 const UNCLOSED_OPEN_TAG_RE = /<(?:think|thinking|thought|reasoning)>/i;
 
 // Standalone self-correction / language-switch restart line inside visible output, e.g.:
-// "(Wait—I should write in Chinese since the user asked in Chinese! Let me reply in natural Chinese.)"
+// "*(Wait—I should write in Chinese since the user asked in Chinese! Let me reply in natural Chinese.)*"
 const SELF_CORRECTION_RESTART_RE =
-  /(?:^|\n)[ \t]*[([（【](?:wait|oops|hold on|actually|sorry,?\s*let me|let me\s+(?:reply|respond|rewrite|answer|switch)|等等|哎呀|不对)[ \t—–\-:,，!！]*[^)\n\]）】]{0,180}(?:write in|reply in|respond in|answer in|rewrite in|switch to|translate to|in natural|用中文|用日语|用英文|重新用)[^)\n\]）】]{0,120}[)\]）】][ \t]*(?:\n|$)/i;
+  /(?:^|\n)[ \t]*[*_~]*[([（【](?:wait|oops|hold on|actually|sorry,?\s*let me|let me\s+(?:reply|respond|rewrite|answer|switch)|等等|哎呀|不对)[ \t—–\-:,，!！]*[^)\n\]）】]{0,180}(?:write in|reply in|respond in|answer in|rewrite in|switch to|translate to|in natural|用中文|用日语|用英文|重新用)[^)\n\]）】]{0,120}[)\]）】][*_~]*[ \t]*(?:\n|$)/i;
 
 /**
  * Synchronously strip all thinking/reasoning content from a complete text.
