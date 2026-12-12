@@ -13,8 +13,11 @@ export type ThinkingFilterLogger = (info: { pattern: string; strippedLength: num
 
 const THINKING_PATTERNS: Array<{ re: RegExp; label: string }> = [
   { re: /<think>[\s\S]*?<\/think>/gi, label: "<think>" },
+  { re: /<thinking>[\s\S]*?<\/thinking>/gi, label: "<thinking>" },
   { re: /<thought>[\s\S]*?<\/thought>/gi, label: "<thought>" },
   { re: /<reasoning>[\s\S]*?<\/reasoning>/gi, label: "<reasoning>" },
+  { re: /<\|begin_of_thought\|>[\s\S]*?<\|end_of_thought\|>/gi, label: "<|begin_of_thought|>" },
+  { re: /<\|thought\|>[\s\S]*?<\|\/thought\|>/gi, label: "<|thought|>" },
   // Garbled proxy format: non-ASCII prefix + "thought" ... "(End thought)"
   {
     re: /[\u0080-\uFFFF]+thought[\s\S]*?\(End thought\)/gi,
@@ -22,9 +25,20 @@ const THINKING_PATTERNS: Array<{ re: RegExp; label: string }> = [
   },
 ];
 
+// Orphan closing thinking tag (e.g. when upstream chat template pre-fills <think> in the prompt).
+const ORPHAN_CLOSE_TAG_RE = /<\/(?:think|thinking|thought|reasoning)>/i;
+
+// Unclosed opening thinking tag at the tail of a segment/group response.
+const UNCLOSED_OPEN_TAG_RE = /<(?:think|thinking|thought|reasoning)>/i;
+
+// Standalone self-correction / language-switch restart line inside visible output, e.g.:
+// "(Wait—I should write in Chinese since the user asked in Chinese! Let me reply in natural Chinese.)"
+const SELF_CORRECTION_RESTART_RE =
+  /(?:^|\n)[ \t]*[([（【](?:wait|oops|hold on|actually|sorry,?\s*let me|let me\s+(?:reply|respond|rewrite|answer|switch)|等等|哎呀|不对)[ \t—–\-:,，!！]*[^)\n\]）】]{0,180}(?:write in|reply in|respond in|answer in|rewrite in|switch to|translate to|in natural|用中文|用日语|用英文|重新用)[^)\n\]）】]{0,120}[)\]）】][ \t]*(?:\n|$)/i;
+
 /**
  * Synchronously strip all thinking/reasoning content from a complete text.
- * Used for segment (non-stream) mode.
+ * Used for segment (non-stream) and group mode.
  */
 export function stripThinkingContent(text: string, onStripped?: ThinkingFilterLogger): string {
   let result = text;
@@ -40,6 +54,44 @@ export function stripThinkingContent(text: string, onStripped?: ThinkingFilterLo
       });
     }
   }
+
+  // Strip prefix before an orphan closing tag when a visible reply follows it.
+  const orphanClose = ORPHAN_CLOSE_TAG_RE.exec(result);
+  if (orphanClose) {
+    const afterClose = result.slice(orphanClose.index + orphanClose[0].length);
+    if (afterClose.trim()) {
+      onStripped?.({
+        pattern: `orphan-${orphanClose[0].toLowerCase()}`,
+        strippedLength: orphanClose.index + orphanClose[0].length,
+      });
+      result = afterClose;
+    }
+  }
+
+  // Strip unclosed opening thinking tag (same behavior as stream flush).
+  const unclosedOpen = UNCLOSED_OPEN_TAG_RE.exec(result);
+  if (unclosedOpen) {
+    const strippedLength = result.length - unclosedOpen.index;
+    result = result.slice(0, unclosedOpen.index);
+    onStripped?.({
+      pattern: `unclosed-${unclosedOpen[0].toLowerCase()}`,
+      strippedLength,
+    });
+  }
+
+  // Strip aborted draft + self-correction restart line when a clean reply follows.
+  const restartMatch = SELF_CORRECTION_RESTART_RE.exec(result);
+  if (restartMatch) {
+    const afterRestart = result.slice(restartMatch.index + restartMatch[0].length);
+    if (afterRestart.trim()) {
+      onStripped?.({
+        pattern: "self-correction-restart",
+        strippedLength: restartMatch.index + restartMatch[0].length,
+      });
+      result = afterRestart;
+    }
+  }
+
   return result.trim();
 }
 
@@ -52,8 +104,15 @@ const TAG_PAIRS: Array<{
   label: string;
 }> = [
   { open: /<think>/i, close: /<\/think>/i, label: "<think>" },
+  { open: /<thinking>/i, close: /<\/thinking>/i, label: "<thinking>" },
   { open: /<thought>/i, close: /<\/thought>/i, label: "<thought>" },
   { open: /<reasoning>/i, close: /<\/reasoning>/i, label: "<reasoning>" },
+  {
+    open: /<\|begin_of_thought\|>/i,
+    close: /<\|end_of_thought\|>/i,
+    label: "<|begin_of_thought|>",
+  },
+  { open: /<\|thought\|>/i, close: /<\|\/thought\|>/i, label: "<|thought|>" },
   {
     open: /[\u0080-\uFFFF]+thought/i,
     close: /\(End thought\)/i,
