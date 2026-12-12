@@ -170,5 +170,14 @@ describe("affinity shared helpers", () => {
         showScore: true,
       }),
     ).toBe("💗 好感度 +2 · 偏爱 (82/100) · 关系升温啦✨");
+
+    expect(
+      formatAffinityInlineBadge({
+        delta: 0,
+        scoreAfter: 82,
+        tier: resolveAffinityTier(82),
+        showScore: true,
+      }),
+    ).toBe("💗 偏爱 (82/100)");
   });
 });

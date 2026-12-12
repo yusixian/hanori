@@ -655,6 +655,7 @@ export class AffinityStore {
     tierUpgraded: boolean;
     enteredSulking: boolean;
     unlockedMilestones: string[];
+    showInlineBadge: boolean;
   }> {
     const config = resolveAffinityConfig(params.configInput);
     const realtime = config.realtime!;
@@ -673,6 +674,7 @@ export class AffinityStore {
         tierUpgraded: false,
         enteredSulking: false,
         unlockedMilestones: [],
+        showInlineBadge: row.showInlineBadge,
       };
     }
 
@@ -767,6 +769,7 @@ export class AffinityStore {
         tierUpgraded: false,
         enteredSulking: false,
         unlockedMilestones: [],
+        showInlineBadge: row.showInlineBadge,
       };
     }
 
@@ -826,7 +829,59 @@ export class AffinityStore {
       tierUpgraded,
       enteredSulking: shouldSulk,
       unlockedMilestones,
+      showInlineBadge: row.showInlineBadge,
     };
+  }
+
+  async getInlineBadgeState(params: {
+    botId: string;
+    telegramId: number;
+    chatId: number;
+    privacyMode?: UserPrivacyMode;
+    configInput?: Partial<AffinityConfig> | null;
+  }): Promise<{
+    showInlineBadge: boolean;
+    score: number;
+    tier: ReturnType<typeof resolveAffinityTier>;
+  }> {
+    const config = resolveAffinityConfig(params.configInput);
+    if (params.privacyMode === "off") {
+      return {
+        showInlineBadge: false,
+        score: 0,
+        tier: resolveAffinityTier(0, config.tiers),
+      };
+    }
+    const scopeChatId = resolveScopeChatId(params.privacyMode ?? "normal", params.chatId);
+    const row = await this.findRow(params.botId, params.telegramId, scopeChatId);
+    const score = row?.score ?? 0;
+    return {
+      showInlineBadge: row?.showInlineBadge ?? false,
+      score,
+      tier: resolveAffinityTier(score, config.tiers),
+    };
+  }
+
+  async setUserShowInlineBadge(params: {
+    botId: string;
+    telegramId: number;
+    chatId: number;
+    privacyMode?: UserPrivacyMode;
+    enabled?: boolean;
+  }): Promise<{ status: "ok" | "privacy_off"; enabled: boolean }> {
+    if (params.privacyMode === "off") {
+      return { status: "privacy_off", enabled: false };
+    }
+    const scopeChatId = resolveScopeChatId(params.privacyMode ?? "normal", params.chatId);
+    const row = await this.ensureRow(params.botId, params.telegramId, scopeChatId);
+    const nextEnabled = params.enabled ?? !row.showInlineBadge;
+    if (nextEnabled !== row.showInlineBadge) {
+      await this.db
+        .update(userAffinities)
+        .set({ showInlineBadge: nextEnabled })
+        .where(eq(userAffinities.id, row.id));
+    }
+    return { status: "ok", enabled: nextEnabled };
   }
 
   async sootheSulking(params: {

@@ -299,6 +299,29 @@ export class AffinityAiService {
           : 0;
       const triggerSulking = parsed?.triggerSulking === true;
       if (requestedDelta === 0 && !triggerSulking) {
+        if (realtime.showInlineBadge) {
+          const badgeState = await this.store.getInlineBadgeState({
+            botId: params.botId,
+            telegramId: params.telegramId,
+            chatId: params.chatId,
+            privacyMode: params.privacyMode ?? "normal",
+            configInput: config,
+          });
+          if (badgeState.showInlineBadge) {
+            return {
+              changed: false,
+              delta: 0,
+              scoreAfter: badgeState.score,
+              tier: badgeState.tier,
+              inlineBadge: formatAffinityInlineBadge({
+                delta: 0,
+                scoreAfter: badgeState.score,
+                tier: badgeState.tier,
+                showScore: realtime.showScoreInBadge,
+              }),
+            };
+          }
+        }
         return { changed: false, delta: 0 };
       }
 
@@ -318,19 +341,35 @@ export class AffinityAiService {
       });
 
       if (!applied.applied) {
-        return { changed: false, delta: 0 };
+        const inlineBadge =
+          realtime.showInlineBadge && applied.showInlineBadge
+            ? formatAffinityInlineBadge({
+                delta: 0,
+                scoreAfter: applied.scoreAfter,
+                tier: applied.tier,
+                showScore: realtime.showScoreInBadge,
+              })
+            : undefined;
+        return {
+          changed: false,
+          delta: 0,
+          scoreAfter: applied.scoreAfter,
+          tier: applied.tier,
+          inlineBadge,
+        };
       }
 
-      let inlineBadge = realtime.showInlineBadge
-        ? formatAffinityInlineBadge({
-            delta: applied.effectiveDelta,
-            scoreAfter: applied.scoreAfter,
-            tier: applied.tier,
-            tierUpgraded: applied.tierUpgraded,
-            enteredSulking: applied.enteredSulking,
-            showScore: realtime.showScoreInBadge,
-          })
-        : undefined;
+      let inlineBadge =
+        realtime.showInlineBadge && applied.showInlineBadge
+          ? formatAffinityInlineBadge({
+              delta: applied.effectiveDelta,
+              scoreAfter: applied.scoreAfter,
+              tier: applied.tier,
+              tierUpgraded: applied.tierUpgraded,
+              enteredSulking: applied.enteredSulking,
+              showScore: realtime.showScoreInBadge,
+            })
+          : undefined;
 
       if (applied.unlockedMilestones.length > 0) {
         const labels = applied.unlockedMilestones

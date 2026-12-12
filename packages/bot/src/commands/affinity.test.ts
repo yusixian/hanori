@@ -89,4 +89,45 @@ describe("createAffinityCommand", () => {
     await (handler as (c: unknown, next: () => Promise<void>) => Promise<void>)(ctx, vi.fn());
     expect(getAffinityCard).toHaveBeenCalledWith(expect.objectContaining({ forceRefresh: true }));
   });
+
+  it("toggles or sets inline affinity badge preference via /affinity badge", async () => {
+    const setInlineBadgePreference = vi.fn(async ({ enabled }: { enabled?: boolean }) => ({
+      status: "ok" as const,
+      enabled: enabled ?? true,
+    }));
+    const handler = createAffinityCommand({
+      affinity: {
+        getPromptContext: vi.fn(),
+        getAffinityCard: vi.fn(),
+        setInlineBadgePreference,
+      },
+      privacy: { getMode: vi.fn(async () => "normal" as const) },
+    });
+
+    const onCtx = makeCtx({ match: "badge on" });
+    await (handler as (c: unknown, next: () => Promise<void>) => Promise<void>)(onCtx.ctx, vi.fn());
+    expect(setInlineBadgePreference).toHaveBeenCalledWith(
+      expect.objectContaining({ telegramId: 1001, enabled: true }),
+    );
+    expect(onCtx.replies[0]).toContain("已开启");
+
+    const offCtx = makeCtx({ match: "badge off" });
+    await (handler as (c: unknown, next: () => Promise<void>) => Promise<void>)(
+      offCtx.ctx,
+      vi.fn(),
+    );
+    expect(setInlineBadgePreference).toHaveBeenCalledWith(
+      expect.objectContaining({ telegramId: 1001, enabled: false }),
+    );
+    expect(offCtx.replies[0]).toContain("已关闭");
+
+    const toggleCtx = makeCtx({ match: "badge" });
+    await (handler as (c: unknown, next: () => Promise<void>) => Promise<void>)(
+      toggleCtx.ctx,
+      vi.fn(),
+    );
+    expect(setInlineBadgePreference).toHaveBeenLastCalledWith(
+      expect.objectContaining({ telegramId: 1001, enabled: undefined }),
+    );
+  });
 });

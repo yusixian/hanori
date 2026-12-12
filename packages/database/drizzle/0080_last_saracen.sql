@@ -1,0 +1,1 @@
+ALTER TABLE "user_affinities" ADD COLUMN "show_inline_badge" boolean DEFAULT false NOT NULL;

@@ -1931,6 +1931,7 @@ export const userAffinities = pgTable(
     baseFloor: integer("base_floor"),
     isLocked: boolean("is_locked").notNull().default(false),
     decayExempt: boolean("decay_exempt").notNull().default(false),
+    showInlineBadge: boolean("show_inline_badge").notNull().default(false),
     transientState: text("transient_state")
       .$type<AffinityTransientState>()
       .notNull()

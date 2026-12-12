@@ -3596,7 +3596,6 @@ export function createAiReplyHandler(
           if (lastDelivered) {
             const [targetMsgId, targetText] = lastDelivered;
             const userInputForAffinity = retrievalQuery || messageText;
-            const showInlineBadge = config.affinityConfig.realtime?.showInlineBadge !== false;
             void config.affinity
               .evaluateRealtimeTurn({
                 telegramId: userId,
@@ -3607,7 +3606,7 @@ export function createAiReplyHandler(
                 assistantReply: assistantContent || targetText,
               })
               .then(async (result) => {
-                if (!result.changed || !result.inlineBadge || !showInlineBadge) return;
+                if (!result.inlineBadge) return;
                 const nextText = `${targetText}\n\n${result.inlineBadge}`;
                 if (nextText.length > 4096) return;
                 const unlocked = result.unlockedMilestones ?? [];

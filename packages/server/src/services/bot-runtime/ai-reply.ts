@@ -200,6 +200,14 @@ export async function assembleAiReply(
           privacyMode: params.privacyMode,
           forceRefresh: params.forceRefresh,
         }),
+      setInlineBadgePreference: (params) =>
+        affinityStore.setUserShowInlineBadge({
+          botId,
+          telegramId: params.telegramId,
+          chatId: params.chatId,
+          privacyMode: params.privacyMode,
+          enabled: params.enabled,
+        }),
       listAffinityCgs: (params) =>
         affinityCg.listForUser({
           botId,

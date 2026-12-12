@@ -34,6 +34,30 @@ export function createAffinityCommand(
     const arg = typeof ctx.match === "string" ? ctx.match.trim().toLowerCase() : "";
     const privacyMode = deps.privacy ? await deps.privacy.getMode(userId) : "normal";
 
+    const badgeSubcommand = parseBadgeSubcommand(arg);
+    if (badgeSubcommand) {
+      if (!deps.affinity.setInlineBadgePreference) {
+        await ctx.reply("好感度消息角标开关暂未启用。");
+        return;
+      }
+      const pref = await deps.affinity.setInlineBadgePreference({
+        telegramId: userId,
+        chatId,
+        privacyMode,
+        enabled: badgeSubcommand.enabled,
+      });
+      if (pref.status === "privacy_off") {
+        await ctx.reply("你当前在 /privacy 中关闭了个人化记录，因此无法开启好感度角标。");
+        return;
+      }
+      await ctx.reply(
+        pref.enabled
+          ? "✅ 已开启回复末尾的常驻好感度条（后续每条回复下方都会显示当前好感度；发 /affinity badge off 可随时关闭）。"
+          : "🔕 已关闭回复末尾的好感度条（好感度仍会在后台正常累积，发 /affinity 可随时查看，发 /affinity badge on 可重新开启）。",
+      );
+      return;
+    }
+
     if (arg === "cg" || arg === "cgs" || arg === "画册") {
       if (privacyMode === "off") {
         await ctx.reply("你当前在 /privacy 中关闭了个人化记录，因此未解锁纪念 CG。");
@@ -294,4 +318,45 @@ export function createAffinityCgCallbackHandler(deps: AffinityCommandDeps) {
 
     return true;
   };
+}
+
+function parseBadgeSubcommand(arg: string): { enabled?: boolean } | null {
+  if (!arg) return null;
+  const tokens = arg.split(/\s+/).filter(Boolean);
+  const first = tokens[0];
+  const second = tokens[1];
+  if (first === "on" || first === "开启" || first === "开") {
+    return { enabled: true };
+  }
+  if (first === "off" || first === "关闭" || first === "关") {
+    return { enabled: false };
+  }
+  if (
+    first === "badge" ||
+    first === "bar" ||
+    first === "角标" ||
+    first === "好感度条" ||
+    first === "开关"
+  ) {
+    if (
+      second === "on" ||
+      second === "开启" ||
+      second === "开" ||
+      second === "1" ||
+      second === "true"
+    ) {
+      return { enabled: true };
+    }
+    if (
+      second === "off" ||
+      second === "关闭" ||
+      second === "关" ||
+      second === "0" ||
+      second === "false"
+    ) {
+      return { enabled: false };
+    }
+    return {};
+  }
+  return null;
 }

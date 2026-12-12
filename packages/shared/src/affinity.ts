@@ -557,7 +557,13 @@ export function formatAffinityInlineBadge(params: {
   showScore: boolean;
 }): string {
   const sign = params.delta > 0 ? `+${params.delta}` : `${params.delta}`;
-  const emoji = params.enteredSulking ? "💢" : params.delta > 0 ? "💗" : "💧";
+  const emoji = params.enteredSulking
+    ? "💢"
+    : params.delta > 0
+      ? "💗"
+      : params.delta < 0
+        ? "💧"
+        : "💗";
   const parts: string[] = [];
   if (params.delta !== 0) {
     parts.push(`${emoji} 好感度 ${sign}`);
@@ -567,7 +573,7 @@ export function formatAffinityInlineBadge(params: {
   const tierPart = params.showScore
     ? `${params.tier.label} (${params.scoreAfter}/100)`
     : params.tier.label;
-  parts.push(tierPart);
+  parts.push(parts.length === 0 ? `${emoji} ${tierPart}` : tierPart);
   if (params.tierUpgraded) {
     parts.push("关系升温啦✨");
   } else if (params.enteredSulking && params.delta !== 0) {
@@ -610,6 +616,12 @@ export interface AffinityCallbacks {
     privacyMode?: "normal" | "isolated" | "off";
     forceRefresh?: boolean;
   }): Promise<AffinityCardResult>;
+  setInlineBadgePreference?(params: {
+    telegramId: number;
+    chatId: number;
+    privacyMode?: "normal" | "isolated" | "off";
+    enabled?: boolean;
+  }): Promise<{ status: "ok" | "privacy_off"; enabled: boolean }>;
   listAffinityCgs?(params: {
     telegramId: number;
     chatId: number;
