@@ -3,7 +3,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import type { BotWithStatus, MessageConfig, ReplyMode } from "@cos-tool-bot/shared";
-import { isExperimentalHtmlWidgetsEnabled, isRichMessageEnabled } from "@cos-tool-bot/shared";
+import { isRichMessageEnabled } from "@cos-tool-bot/shared";
 import { useTranslation } from "react-i18next";
 
 export function MessageSplittingSection({
@@ -40,24 +40,6 @@ export function MessageSplittingSection({
               id="richMessageEnabled"
               checked={isRichMessageEnabled(config)}
               onCheckedChange={(richMessageEnabled) => onUpdate({ richMessageEnabled })}
-            />
-          </div>
-        )}
-
-        {platform === "telegram" && (
-          <div className="flex items-start justify-between gap-4 rounded-lg border p-3">
-            <div className="space-y-1">
-              <label htmlFor="experimentalHtmlWidgets" className="text-sm font-medium">
-                {t("messageSplitting.experimentalHtmlWidgets")}
-              </label>
-              <p className="text-muted-foreground text-xs">
-                {t("messageSplitting.experimentalHtmlWidgetsDescription")}
-              </p>
-            </div>
-            <Switch
-              id="experimentalHtmlWidgets"
-              checked={isExperimentalHtmlWidgetsEnabled(config)}
-              onCheckedChange={(experimentalHtmlWidgets) => onUpdate({ experimentalHtmlWidgets })}
             />
           </div>
         )}

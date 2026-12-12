@@ -136,6 +136,7 @@ export function createAffinityCommand(
     }
 
     const cardText = result.cardText || "我们还在慢慢熟悉中～";
+    const plainCardText = stripTelegramHtml(cardText);
     if (deps.experimentalHtmlWidgets && ctx.chat?.type === "private" && result.tier) {
       try {
         const html = renderAffinityWidgetHtml({
@@ -145,13 +146,12 @@ export function createAffinityCommand(
           tierLabel: result.tier.label,
           transientState: result.transientState ?? "normal",
           sulkingReason: result.sulkingReason,
-          cardText,
+          cardText: plainCardText,
           anchors: result.anchors ?? [],
         });
         await sendTelegramWidget(ctx.api, {
           chatId,
           html,
-          height: 0,
         });
         return;
       } catch (error) {
@@ -162,6 +162,13 @@ export function createAffinityCommand(
           meta: { chatId, userId, error: String(error) },
         });
       }
+    }
+
+    if (cardText.includes("<blockquote>") || cardText.includes("<code>")) {
+      await ctx.reply(cardText, { parse_mode: "HTML" }).catch(async () => {
+        await ctx.reply(plainCardText);
+      });
+      return;
     }
 
     await ctx.reply(cardText);
@@ -318,6 +325,14 @@ export function createAffinityCgCallbackHandler(deps: AffinityCommandDeps) {
 
     return true;
   };
+}
+
+function stripTelegramHtml(text: string): string {
+  return text
+    .replace(/<\/?(?:blockquote|b|strong|i|em|u|s|code|pre)>/gi, "")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&");
 }
 
 function parseBadgeSubcommand(arg: string): { enabled?: boolean } | null {

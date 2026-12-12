@@ -1,4 +1,5 @@
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Switch } from "@/components/ui/switch";
 import { ModelRecoveryFields, modelRecoveryError } from "./components/model-recovery-fields";
 import { PromptVersions } from "./prompt-versions";
 import { TaskAgentFields } from "./sections/task-agent-fields";
@@ -35,6 +36,7 @@ import {
   DEFAULT_EMBEDDING_CONFIG,
   DEFAULT_MEMORY_CONFIG,
   DEFAULT_MESSAGE_CONFIG,
+  isExperimentalHtmlWidgetsEnabled,
   resolveImageGenerationReceiptConfig,
 } from "@cos-tool-bot/shared";
 import {
@@ -1656,6 +1658,36 @@ export function BotAiSettingsPage() {
                     onUpdate={(updates) => setImageOcrConfig((prev) => ({ ...prev, ...updates }))}
                   />
                 </SettingsDisclosureRow>
+                {loadedBot?.id === botId && loadedBot?.platform === "telegram" && (
+                  <SettingsDisclosureRow
+                    {...disclosureProps("html-widgets")}
+                    title={t("disclosures.htmlWidgets.title")}
+                    description={t("disclosures.htmlWidgets.description")}
+                    summary={
+                      isExperimentalHtmlWidgetsEnabled(msgCfg)
+                        ? t("common.enabled")
+                        : t("common.disabled")
+                    }
+                  >
+                    <div className="flex items-start justify-between gap-4 rounded-lg border p-3">
+                      <div className="space-y-1">
+                        <label htmlFor="experimentalHtmlWidgets" className="text-sm font-medium">
+                          {t("messageSplitting.experimentalHtmlWidgets")}
+                        </label>
+                        <p className="text-muted-foreground text-xs">
+                          {t("messageSplitting.experimentalHtmlWidgetsDescription")}
+                        </p>
+                      </div>
+                      <Switch
+                        id="experimentalHtmlWidgets"
+                        checked={isExperimentalHtmlWidgetsEnabled(msgCfg)}
+                        onCheckedChange={(experimentalHtmlWidgets) =>
+                          updateMessageConfig({ experimentalHtmlWidgets })
+                        }
+                      />
+                    </div>
+                  </SettingsDisclosureRow>
+                )}
               </div>
             )}
 

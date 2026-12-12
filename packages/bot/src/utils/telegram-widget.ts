@@ -40,7 +40,7 @@ export function validateTelegramWidgetHtml(html: string): TelegramWidgetValidati
       error: `Widget HTML exceeds ${TELEGRAM_WIDGET_MAX_RAW_BYTES} bytes (${rawBytes})`,
     };
   }
-  const compressedBytes = deflateSync(buf).byteLength;
+  const compressedBytes = deflateSync(buf, { level: 9 }).byteLength;
   if (compressedBytes > TELEGRAM_WIDGET_MAX_COMPRESSED_BYTES) {
     return {
       ok: false,
@@ -78,16 +78,13 @@ export async function sendTelegramWidget(
   const payload: Record<string, unknown> = {
     chat_id: params.chatId,
     html: params.html,
-    ...(params.width !== undefined ? { width: Math.max(0, Math.round(params.width)) } : {}),
-    ...(params.height !== undefined
+    ...(params.width !== undefined && params.width > 0 ? { width: Math.round(params.width) } : {}),
+    ...(params.height !== undefined && params.height > 0
       ? {
-          height:
-            params.height === 0
-              ? 0
-              : Math.max(
-                  TELEGRAM_WIDGET_MIN_HEIGHT,
-                  Math.min(TELEGRAM_WIDGET_MAX_HEIGHT, Math.round(params.height)),
-                ),
+          height: Math.max(
+            TELEGRAM_WIDGET_MIN_HEIGHT,
+            Math.min(TELEGRAM_WIDGET_MAX_HEIGHT, Math.round(params.height)),
+          ),
         }
       : {}),
     ...(params.caption ? { caption: params.caption.slice(0, 1024) } : {}),

@@ -2810,12 +2810,20 @@ export function createAiReplyHandler(
         // Build context after OCR/file enrichment so automatic memory retrieval sees
         // the same textual request that is persisted and sent to the model.
         diagnostic({ stage: "context", outcome: "started" });
+        const baseTurnGuidance = buildEngagementTurnGuidance(triggerResult);
+        const htmlWidgetGuidance =
+          "send_html_card" in toolset.tools
+            ? "当前私聊已启用实验性 HTML 互动小卡片工具 send_html_card：当用户要求制作或场景很适合展示互动卡片、今日运势签、清单、倒计时、小游戏、换算器、结构化信息卡时，优先调用 send_html_card 发送自包含精简 HTML/CSS/JS 卡片（禁止外链请求），并在 fallback_text 提供简短纯文本降级。"
+            : undefined;
+        const turnGuidancePrompt = [baseTurnGuidance, htmlWidgetGuidance]
+          .filter(Boolean)
+          .join("\n\n");
         const promptBundle = await assembleContext({
           quoteSourcesEnabled: !!config.quotes,
           systemPrompt: effectivePrompt,
           behavioralPrompt: config.behavioralPrompt,
           groupBehavioralPrompt: config.groupBehavioralPrompt,
-          turnGuidancePrompt: buildEngagementTurnGuidance(triggerResult),
+          turnGuidancePrompt: turnGuidancePrompt || undefined,
           isPrivate,
           chatId,
           userName,

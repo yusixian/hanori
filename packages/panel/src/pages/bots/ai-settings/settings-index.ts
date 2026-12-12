@@ -134,6 +134,12 @@ export const AI_SETTING_DEFINITIONS = [
     descriptionKey: "disclosures.imageOcr.description",
   },
   {
+    id: "html-widgets",
+    section: "tools",
+    titleKey: "disclosures.htmlWidgets.title",
+    descriptionKey: "disclosures.htmlWidgets.description",
+  },
+  {
     id: "private-whitelist",
     section: "access",
     titleKey: "disclosures.privateWhitelist.title",

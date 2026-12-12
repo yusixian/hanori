@@ -20,6 +20,7 @@ import type {
   UserPrivacyMode,
 } from "@cos-tool-bot/shared";
 import {
+  DEFAULT_AFFINITY_TIERS,
   formatAffinityInlineBadge,
   getAffinityCgMilestoneMeta,
   resolveAffinityConfig,
@@ -76,10 +77,22 @@ const TIER_EMOJI: Record<AffinityTierKey, string> = {
   bonded: "💗",
 };
 
-function renderScoreBar(score: number): string {
-  const clamped = Math.max(0, Math.min(100, score));
-  const filled = Math.round(clamped / 10);
-  return `${"█".repeat(filled)}${"░".repeat(10 - filled)}`;
+function escapeTelegramHtml(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+function renderCapsuleBar(ratio: number, slots = 10): string {
+  const clamped = Math.max(0, Math.min(1, ratio));
+  const filled = Math.round(clamped * slots);
+  return `${"▰".repeat(filled)}${"▱".repeat(slots - filled)}`;
+}
+
+function renderStageHearts(tierKey: AffinityTierKey, score: number): string {
+  if (tierKey === "guarded") return "🤍🤍🤍🤍🤍";
+  if (tierKey === "stranger") return score < 0 ? "💔🤍🤍🤍🤍" : "💗🤍🤍🤍🤍";
+  if (tierKey === "familiar") return "💗💗🤍🤍🤍";
+  if (tierKey === "close") return "💗💗💗🤍🤍";
+  return score >= 100 ? "💗💗💗💗💗" : "💗💗💗💗🤍";
 }
 
 export function resolveAffinityLightweightModel(
@@ -135,11 +148,45 @@ function formatCardHeader(params: {
   tierLabel: string;
   score: number;
   transientState: "normal" | "sulking";
+  tiers: readonly { key: AffinityTierKey; minScore: number; maxScore: number; label: string }[];
+  overflowPoints?: number;
+  overflowStep?: number;
+  cgEnabled?: boolean;
 }): string {
   const emoji = TIER_EMOJI[params.tierKey] ?? "✨";
+  const isMax = params.score >= 100;
+  const maxSuffix = isMax ? " · MAX" : "";
   const statusSuffix = params.transientState === "sulking" ? " · 💢 闹别扭中" : "";
-  const bar = renderScoreBar(params.score);
-  return `${emoji} 好感度：${params.score} / 100（${params.tierLabel}${statusSuffix}）\n${bar}`;
+  const hearts = renderStageHearts(params.tierKey, params.score);
+
+  let progressLine: string;
+  if (isMax) {
+    if (params.cgEnabled) {
+      const step = Math.max(1, params.overflowStep ?? 20);
+      const mod = (params.overflowPoints ?? 0) % step;
+      progressLine = `溢出　<code>${renderCapsuleBar(mod / step)}</code> ${mod} / ${step} → 隐藏 CG 🎁`;
+    } else {
+      progressLine = `进度　<code>${renderCapsuleBar(1)}</code> MAX ✨`;
+    }
+  } else {
+    const idx = params.tiers.findIndex((t) => t.key === params.tierKey);
+    const current = idx >= 0 ? params.tiers[idx] : undefined;
+    const next = idx >= 0 ? params.tiers[idx + 1] : undefined;
+    const rawMin = current?.minScore ?? 0;
+    const stageMin = params.tierKey === "stranger" && params.score >= 0 ? 0 : rawMin;
+    const targetScore = next ? next.minScore : 100;
+    const targetLabel = next ? next.label : "满级";
+    const span = Math.max(1, targetScore - stageMin);
+    const ratio = Math.max(0, Math.min(1, (params.score - stageMin) / span));
+    const pct = Math.round(ratio * 100);
+    progressLine = `阶段　<code>${renderCapsuleBar(ratio)}</code> ${pct}% → ${escapeTelegramHtml(targetLabel)} (${targetScore})`;
+  }
+
+  return [
+    `<blockquote><b>${emoji} ${escapeTelegramHtml(params.tierLabel)}${maxSuffix}${statusSuffix}</b>　<code>${params.score} / 100</code>`,
+    `总阶　${hearts}`,
+    `${progressLine}</blockquote>`,
+  ].join("\n");
 }
 
 function buildFallbackCard(params: {
@@ -151,6 +198,10 @@ function buildFallbackCard(params: {
   sulkingReason: string | null;
   anchors: Array<{ kind: "milestone" | "impression"; content: string }>;
   profileSummary?: string;
+  tiers: readonly { key: AffinityTierKey; minScore: number; maxScore: number; label: string }[];
+  overflowPoints?: number;
+  overflowStep?: number;
+  cgEnabled?: boolean;
 }): string {
   const lines = [
     formatCardHeader({
@@ -158,17 +209,25 @@ function buildFallbackCard(params: {
       tierLabel: params.tierLabel,
       score: params.score,
       transientState: params.transientState,
+      tiers: params.tiers,
+      overflowPoints: params.overflowPoints,
+      overflowStep: params.overflowStep,
+      cgEnabled: params.cgEnabled,
     }),
-    `印象评价：${params.tierGuidance}`,
+    `印象评价：${escapeTelegramHtml(params.tierGuidance)}`,
   ];
   if (params.transientState === "sulking" && params.sulkingReason) {
-    lines.push(`小脾气备注：还在因为「${params.sulkingReason}」有点小别扭，哄一哄大概就好了。`);
+    lines.push(
+      `小脾气备注：还在因为「${escapeTelegramHtml(params.sulkingReason)}」有点小别扭，哄一哄大概就好了。`,
+    );
   }
   if (params.profileSummary) {
-    lines.push(`我对你的印象：${params.profileSummary}`);
+    lines.push(`我对你的印象：${escapeTelegramHtml(params.profileSummary)}`);
   }
   if (params.anchors.length > 0) {
-    lines.push(`共同记忆点：${params.anchors.map((a) => a.content).join("；")}`);
+    lines.push(
+      `共同记忆点：${params.anchors.map((a) => escapeTelegramHtml(a.content)).join("；")}`,
+    );
   }
   return lines.join("\n");
 }
@@ -450,11 +509,12 @@ export class AffinityAiService {
       new Date(record.lastInteractedAt).getTime() > generatedAtMs;
     const updatedAfterCard =
       record.updatedAt !== null && new Date(record.updatedAt).getTime() > generatedAtMs;
-    const expectedScoreMarker = `好感度：${record.score} / 100`;
-    // Ignore stale cached cards when score changed, new interaction happened, or user requested refresh.
+    const expectedScoreMarker = `<code>${record.score} / 100</code>`;
+    // Ignore stale cached cards when score changed, format upgraded, new interaction happened, or user requested refresh.
     if (
       !params.forceRefresh &&
       record.cachedCardText &&
+      record.cachedCardText.includes("<blockquote>") &&
       record.cachedCardText.includes(expectedScoreMarker) &&
       generatedAtMs > 0 &&
       cooldownMs > 0 &&
@@ -507,11 +567,21 @@ export class AffinityAiService {
       }
     }
 
+    const resolvedTiers = DEFAULT_AFFINITY_TIERS.map((tier) => ({
+      key: tier.key,
+      minScore: tier.minScore,
+      maxScore: tier.maxScore,
+      label: config.tiers?.[tier.key]?.label?.trim() || tier.label,
+    }));
     const header = formatCardHeader({
       tierKey: record.tier.key,
       tierLabel: record.tier.label,
       score: record.score,
       transientState: record.transientState,
+      tiers: resolvedTiers,
+      overflowPoints: record.overflowPoints,
+      overflowStep: config.cg?.overflowStep,
+      cgEnabled: config.cg?.enabled,
     });
     const fallbackText = buildFallbackCard({
       tierKey: record.tier.key,
@@ -522,6 +592,10 @@ export class AffinityAiService {
       sulkingReason: record.sulkingReason,
       anchors,
       profileSummary: profileSummary || undefined,
+      tiers: resolvedTiers,
+      overflowPoints: record.overflowPoints,
+      overflowStep: config.cg?.overflowStep,
+      cgEnabled: config.cg?.enabled,
     });
 
     const resolved = resolveAffinityLightweightModel(aiConfig, params.aiRuntime);
@@ -572,19 +646,15 @@ export class AffinityAiService {
       const extraLines: string[] = [];
       if (anchors.length > 0) {
         extraLines.push(
-          `\n✨ 共同心意锚点：\n${anchors.map((a) => `· [${a.kind === "milestone" ? "里程碑" : "印象"}] ${a.content}`).join("\n")}`,
+          `\n✨ <b>共同心意锚点</b>\n${anchors.map((a) => `· [${a.kind === "milestone" ? "里程碑" : "印象"}] ${escapeTelegramHtml(a.content)}`).join("\n")}`,
         );
       }
-      if (config.cg?.enabled && record.score >= 100) {
-        const step = Math.max(1, config.cg.overflowStep);
-        const mod = record.overflowPoints % step;
-        extraLines.push(
-          `\n🎁 隐藏心意溢出进度：${mod} / ${step}（发 /affinity cg 查看专属纪念 CG 画册）`,
-        );
-      } else if (config.cg?.enabled && record.score >= 50) {
-        extraLines.push(`\n🎨 已解锁阶段纪念 CG，发 /affinity cg 查看或绘制`);
+      if (config.cg?.enabled && record.score >= 50) {
+        extraLines.push(`\n🎨 发 /affinity cg 查看或绘制专属纪念 CG 画册`);
       }
-      const assembled = body ? `${header}\n\n${body}${extraLines.join("")}` : fallbackText;
+      const assembled = body
+        ? `${header}\n\n${escapeTelegramHtml(body)}${extraLines.join("")}`
+        : fallbackText;
       await this.store.saveCachedCard(record.id, assembled);
       return {
         status: "ok",

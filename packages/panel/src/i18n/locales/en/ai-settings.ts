@@ -377,6 +377,11 @@ export const aiSettings = {
       title: "Image OCR",
       description: "Describe images before they reach the main model.",
     },
+    htmlWidgets: {
+      title: "HTML interactive cards (Experimental)",
+      description:
+        "Enable Telegram Bot API 10.4 sendWidget interactive HTML cards in private chats (/affinity & send_html_card).",
+    },
     privateWhitelist: {
       title: "Private chat access",
       description:

@@ -366,6 +366,11 @@ export const aiSettings = {
       title: "图片 OCR",
       description: "在图片进入主模型前生成描述。",
     },
+    htmlWidgets: {
+      title: "HTML 互动小卡片（实验性）",
+      description:
+        "在 Telegram 私聊启用 Bot API 10.4 sendWidget 互动 HTML 卡片（/affinity 与 send_html_card 工具）。",
+    },
     privateWhitelist: {
       title: "私聊访问",
       description: "控制私聊是否向所有人开放；个人实例默认开放。",
