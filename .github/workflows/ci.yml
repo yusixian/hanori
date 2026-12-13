@@ -92,6 +92,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           READY_URL: ${{ vars.PRODUCTION_READY_URL }}
         run: |
+          changed_files=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.files[].filename')
+          if [[ -n "$changed_files" ]] && ! echo "$changed_files" | grep -qvE '^apps/android/|^\.github/workflows/android-|^scripts/(release-android\.sh|generate-apk-delta\.py)$'; then
+            echo "Commit only touches Android client files; skipping server Dokploy deployment."
+            exit 0
+          fi
           head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
           if [[ "$head" != "$GITHUB_SHA" ]]; then
             echo "A newer main commit is awaiting its own checks."

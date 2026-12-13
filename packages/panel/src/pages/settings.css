@@ -472,6 +472,66 @@
   line-height: 1.7;
 }
 
+.settings-pairing {
+  display: grid;
+  gap: 1rem;
+}
+
+.settings-pairing-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.settings-pairing-origin {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.settings-pairing-origin span {
+  color: var(--color-muted-foreground);
+  font-size: 0.75rem;
+}
+
+.settings-pairing-origin code {
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.settings-pairing-code-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  border-radius: 0.875rem;
+  background: linear-gradient(110deg, #fcf5f9, #f6f8fc);
+}
+
+.settings-pairing-code-meta {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.settings-pairing-code-meta span {
+  color: var(--color-muted-foreground);
+  font-size: 0.75rem;
+}
+
+.settings-pairing-code-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: var(--color-foreground);
+  user-select: all;
+}
+
 .settings-feedback,
 .settings-load-error {
   display: flex;

@@ -10,10 +10,12 @@ import {
   ArrowUpRight,
   Check,
   CheckCheck,
+  Copy,
   KeyRound,
   Loader2,
   Mail,
   ShieldCheck,
+  Smartphone,
   UserPlus,
   Users,
   type LucideIcon,
@@ -96,6 +98,8 @@ export function SettingsPage() {
   const [inviteRole, setInviteRole] = useState("viewer");
   const [passwordPending, setPasswordPending] = useState(false);
   const [invitePending, setInvitePending] = useState(false);
+  const [pairingPending, setPairingPending] = useState(false);
+  const [pairingCode, setPairingCode] = useState<{ code: string; expiresAt: string } | null>(null);
   const confirmPasswordRef = useRef<HTMLInputElement>(null);
 
   const load = async () => {
@@ -226,6 +230,34 @@ export function SettingsPage() {
     else await load();
   };
 
+  const generatePairingCode = async () => {
+    setError("");
+    setNotice("");
+    setGeneratedLink("");
+    setPairingPending(true);
+    try {
+      const response = await authFetch("/api/mobile/pairing-codes", { method: "POST" });
+      if (!response.ok) {
+        setError(await readError(response, t("errors.operationFailed")));
+        return;
+      }
+      const body = (await response.json()) as { code: string; expiresAt: string };
+      setPairingCode({ code: body.code, expiresAt: body.expiresAt });
+      const copied = await tryCopy(body.code);
+      setNotice(copied ? t("settings.mobilePairingCopied") : t("settings.mobilePairingGenerated"));
+    } catch {
+      setError(t("errors.operationFailed"));
+    } finally {
+      setPairingPending(false);
+    }
+  };
+
+  const copyPairingCode = async () => {
+    if (!pairingCode) return;
+    const copied = await tryCopy(pairingCode.code);
+    setNotice(copied ? t("settings.mobilePairingCopied") : t("settings.mobilePairingGenerated"));
+  };
+
   if (!me) {
     return error ? (
       <div role="alert" className="settings-load-error">
@@ -305,6 +337,13 @@ export function SettingsPage() {
               {t("settings.securityTitle")}
               <ArrowUpRight size={14} aria-hidden="true" />
             </a>
+            {canManageMembers && (
+              <a href="#mobile-companion">
+                <Smartphone size={16} aria-hidden="true" />
+                {t("settings.mobilePairingTitle")}
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </a>
+            )}
             {canManageMembers && (
               <a href="#workspace-members">
                 <Users size={16} aria-hidden="true" />
@@ -406,6 +445,68 @@ export function SettingsPage() {
             </form>
           </SettingsSection>
 
+          {canManageMembers && (
+            <SettingsSection
+              id="mobile-companion"
+              icon={Smartphone}
+              title={t("settings.mobilePairingTitle")}
+              description={t("settings.mobilePairingDescription")}
+            >
+              <div className="settings-pairing">
+                <div className="settings-pairing-bar">
+                  <div className="settings-pairing-origin">
+                    <span>{t("settings.mobilePairingServerLabel")}</span>
+                    <code>{window.location.origin}</code>
+                  </div>
+                  <Button
+                    type="button"
+                    disabled={pairingPending}
+                    aria-busy={pairingPending}
+                    onClick={() => void generatePairingCode()}
+                  >
+                    {pairingPending ? (
+                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Smartphone size={16} aria-hidden="true" />
+                    )}
+                    {pairingPending
+                      ? t("settings.mobilePairingGenerating")
+                      : pairingCode
+                        ? t("settings.mobilePairingRegenerate")
+                        : t("settings.mobilePairingGenerate")}
+                  </Button>
+                </div>
+
+                {pairingCode && (
+                  <div className="settings-pairing-code-card">
+                    <div className="settings-pairing-code-meta">
+                      <span>{t("settings.mobilePairingCodeLabel")}</span>
+                      <code className="settings-pairing-code-value">
+                        {`${pairingCode.code.slice(0, 3)} ${pairingCode.code.slice(3)}`}
+                      </code>
+                      <span>
+                        {t("settings.mobilePairingExpiresAt", {
+                          time: new Date(pairingCode.expiresAt).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          }),
+                        })}
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void copyPairingCode()}
+                    >
+                      <Copy size={14} aria-hidden="true" />
+                      {t("settings.mobilePairingCopyCode")}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </SettingsSection>
+          )}
           {canManageMembers && <AsrSettingsPanel />}
           {canManageMembers && (
             <SettingsSection

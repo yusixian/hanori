@@ -33,6 +33,7 @@ data.db
 pgdata/
 
 # Local agent configuration and exported conversations
+.anjian/
 .claude/
 .lody/
 .superset/
@@ -42,6 +43,8 @@ backups/
 
 # Bot data files
 data/
+!apps/android/app/src/**/data/
+!apps/android/app/src/**/data/**
 
 # Misc
 temp/
@@ -61,3 +64,13 @@ __screenshots__/
 .worktrees/
 .pnpm-store/
 .codegraph/
+
+# Android client build artifacts & local secrets
+apps/android/.gradle/
+apps/android/.kotlin/
+apps/android/build/
+apps/android/app/build/
+apps/android/local.properties
+apps/android/keystore.properties
+*.jks
+*.keystore

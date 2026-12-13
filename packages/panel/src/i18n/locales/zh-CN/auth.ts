@@ -111,6 +111,18 @@ export const auth = {
     invitationLinkGenerated: "邀请链接已生成，请手动复制下方链接。",
     resetLinkCopied: "密码重置链接已复制到剪贴板。",
     resetLinkGenerated: "密码重置链接已生成，请手动复制下方链接。",
+    mobilePairingTitle: "Android 客户端配对",
+    mobilePairingDescription:
+      "生成一个 10 分钟内有效的一次性 6 位配对码，在 Hanori Android 客户端中免密码快捷登录。",
+    mobilePairingGenerate: "生成 6 位配对码",
+    mobilePairingRegenerate: "重新生成配对码",
+    mobilePairingGenerating: "正在生成…",
+    mobilePairingCodeLabel: "一次性配对码",
+    mobilePairingServerLabel: "服务端地址",
+    mobilePairingExpiresAt: "有效期至 {{time}}",
+    mobilePairingCopyCode: "复制配对码",
+    mobilePairingCopied: "6 位配对码已复制到剪贴板。",
+    mobilePairingGenerated: "6 位配对码已生成，请在 Hanori Android 客户端中输入。",
   },
   asr: {
     title: "公共音频转录",

@@ -23,6 +23,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || !startsWith(github.ref_name, 'android-')
     runs-on: ${{ matrix.arch.runner }}
     permissions:
       contents: read

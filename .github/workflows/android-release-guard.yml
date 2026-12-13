@@ -1,0 +1,39 @@
+name: Android Release Asset Guard
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-android-release-assets:
+    if: startsWith(github.event.release.tag_name, 'android-v')
+    name: Verify Signed Android APKs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check required signed APKs for android-v* release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          VERSION_TAG="${RELEASE_TAG#android-}"
+          ASSETS="$(gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" --json assets -q '.assets[].name')"
+          echo "Release $RELEASE_TAG assets:"
+          echo "$ASSETS"
+
+          MISSING=0
+          for abi in arm64-v8a x86_64; do
+            pattern="^hanori-android-${VERSION_TAG}-${abi}-release\.apk$"
+            if ! echo "$ASSETS" | grep -Eq "$pattern"; then
+              echo "::error::Missing required APK asset matching: $pattern"
+              MISSING=1
+            fi
+          done
+
+          if [[ "$MISSING" -ne 0 ]]; then
+            echo "Release $RELEASE_TAG is missing required signed APKs. Use scripts/release-android.sh."
+            exit 1
+          fi
+          echo "Release $RELEASE_TAG signed APK assets verified."
