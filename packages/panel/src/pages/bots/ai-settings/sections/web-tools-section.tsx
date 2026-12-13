@@ -233,18 +233,28 @@ export function WebToolsSection({
                 className="border-input flex h-9 w-full rounded-md border bg-transparent px-3 py-1 text-sm disabled:opacity-50"
                 disabled={!config.enabled}
                 value={config.renderer?.provider ?? "none"}
-                onValueChange={(value) =>
+                onValueChange={(value) => {
+                  const provider = value as NonNullable<
+                    WebToolsConfigPublic["renderer"]
+                  >["provider"];
                   onUpdate({
                     renderer: {
                       ...config.renderer,
-                      provider: value as NonNullable<WebToolsConfigPublic["renderer"]>["provider"],
+                      provider,
                       mode: config.renderer?.mode ?? "auto_fallback",
+                      ...(provider === "cloudflare"
+                        ? {
+                            dailyCap: config.renderer?.dailyCap ?? 30,
+                            monthlyCap: config.renderer?.monthlyCap ?? 500,
+                          }
+                        : {}),
                     },
-                  })
-                }
+                  });
+                }}
                 ariaLabel={t("webTools.renderer.providerAria")}
                 options={[
                   { value: "none", label: t("webTools.renderer.providerNone") },
+                  { value: "cloudflare", label: t("webTools.renderer.providerCloudflare") },
                   { value: "crawl4ai", label: t("webTools.renderer.providerCrawl4ai") },
                   { value: "firecrawl", label: t("webTools.renderer.providerFirecrawl") },
                   { value: "jina", label: t("webTools.renderer.providerJina") },
@@ -277,6 +287,31 @@ export function WebToolsSection({
               </div>
             )}
           </div>
+
+          {config.renderer?.provider === "cloudflare" && (
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">
+                {t("webTools.renderer.cloudflareAccountIdLabel")}
+              </label>
+              <Input
+                disabled={!config.enabled}
+                value={config.renderer?.accountId ?? ""}
+                onChange={(e) =>
+                  onUpdate({
+                    renderer: {
+                      provider: "cloudflare",
+                      ...config.renderer,
+                      accountId: e.target.value,
+                    },
+                  })
+                }
+                placeholder={t("webTools.renderer.cloudflareAccountIdPlaceholder")}
+              />
+              <p className="text-muted-foreground text-xs">
+                {t("webTools.renderer.cloudflareHelp")}
+              </p>
+            </div>
+          )}
 
           {(config.renderer?.provider === "crawl4ai" ||
             config.renderer?.provider === "firecrawl" ||
@@ -313,7 +348,8 @@ export function WebToolsSection({
             </div>
           )}
 
-          {(config.renderer?.provider === "crawl4ai" ||
+          {(config.renderer?.provider === "cloudflare" ||
+            config.renderer?.provider === "crawl4ai" ||
             config.renderer?.provider === "firecrawl" ||
             config.renderer?.provider === "jina") && (
             <div className="space-y-1.5">
@@ -329,9 +365,76 @@ export function WebToolsSection({
                 placeholder={
                   config.renderer?.hasApiKey
                     ? t("providers.keepKeyPlaceholder")
-                    : t("webTools.renderer.apiKeyPlaceholder")
+                    : config.renderer?.provider === "cloudflare"
+                      ? t("webTools.renderer.cloudflareTokenPlaceholder")
+                      : t("webTools.renderer.apiKeyPlaceholder")
                 }
               />
+            </div>
+          )}
+
+          {(config.renderer?.provider ?? "none") !== "none" && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">
+                  {t("webTools.renderer.dailyCapLabel")}
+                </label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100000}
+                  disabled={!config.enabled}
+                  value={config.renderer?.dailyCap ?? ""}
+                  placeholder={config.renderer?.provider === "cloudflare" ? "30" : "0"}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const parsed = raw === "" ? undefined : Number.parseInt(raw, 10);
+                    onUpdate({
+                      renderer: {
+                        provider: config.renderer?.provider ?? "cloudflare",
+                        ...config.renderer,
+                        dailyCap:
+                          parsed !== undefined && Number.isFinite(parsed) && parsed >= 0
+                            ? parsed
+                            : undefined,
+                      },
+                    });
+                  }}
+                />
+                <p className="text-muted-foreground text-xs">
+                  {t("webTools.renderer.dailyCapHelp")}
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">
+                  {t("webTools.renderer.monthlyCapLabel")}
+                </label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={1000000}
+                  disabled={!config.enabled}
+                  value={config.renderer?.monthlyCap ?? ""}
+                  placeholder={config.renderer?.provider === "cloudflare" ? "500" : "0"}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const parsed = raw === "" ? undefined : Number.parseInt(raw, 10);
+                    onUpdate({
+                      renderer: {
+                        provider: config.renderer?.provider ?? "cloudflare",
+                        ...config.renderer,
+                        monthlyCap:
+                          parsed !== undefined && Number.isFinite(parsed) && parsed >= 0
+                            ? parsed
+                            : undefined,
+                      },
+                    });
+                  }}
+                />
+                <p className="text-muted-foreground text-xs">
+                  {t("webTools.renderer.monthlyCapHelp")}
+                </p>
+              </div>
             </div>
           )}
         </div>

@@ -1,7 +1,7 @@
 import type { AgentExecutionConfig } from "./scheduled-tasks.js";
 import type { PixAIConfig } from "./pixai.js";
 
-export type WebRendererProvider = "none" | "crawl4ai" | "firecrawl" | "jina";
+export type WebRendererProvider = "none" | "cloudflare" | "crawl4ai" | "firecrawl" | "jina";
 export type WebRendererMode = "auto_fallback" | "always";
 
 export interface WebToolsConfig {
@@ -17,8 +17,14 @@ export interface WebToolsConfig {
     provider: WebRendererProvider;
     mode?: WebRendererMode;
     apiKey?: string;
+    /** Cloudflare Account ID (required when provider is "cloudflare"). */
+    accountId?: string;
     baseURL?: string;
     timeoutMs?: number;
+    /** Daily hard cap for renderer/screenshot requests (0 or undefined = default cap for cloudflare, unlimited otherwise). */
+    dailyCap?: number;
+    /** Monthly hard cap for renderer/screenshot requests (0 or undefined = default cap for cloudflare, unlimited otherwise). */
+    monthlyCap?: number;
   };
   imageGeneration?: {
     provider: "openai" | "custom" | "pixai";
@@ -42,8 +48,11 @@ export interface WebToolsConfigPublic {
     provider: WebRendererProvider;
     mode?: WebRendererMode;
     hasApiKey?: boolean;
+    accountId?: string;
     baseURL?: string;
     timeoutMs?: number;
+    dailyCap?: number;
+    monthlyCap?: number;
   };
   imageGeneration?: {
     provider: "openai" | "custom" | "pixai";

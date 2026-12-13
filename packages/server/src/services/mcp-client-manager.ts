@@ -327,6 +327,14 @@ export class McpClientManager {
         );
       }
       if (result.content && Array.isArray(result.content)) {
+        const hasImagePart = result.content.some(
+          (c) =>
+            c &&
+            typeof c === "object" &&
+            c.type === "image" &&
+            typeof (c as { data?: unknown }).data === "string",
+        );
+        if (hasImagePart) return result.content;
         const textParts = result.content
           .filter((c): c is { type: "text"; text: string } => c.type === "text")
           .map((c) => c.text);

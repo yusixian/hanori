@@ -951,23 +951,34 @@ export const aiSettings = {
       customHelp: "自定义 API 必须实现兼容的 POST /search 接口。",
     },
     renderer: {
-      title: "动态网页渲染器（SPA / JS 渲染）",
+      title: "动态网页渲染与截图（视觉看网页）",
       description:
-        "当普通 HTTP 抓取遇到 React/Vue 空壳或需要执行 JS 时，通过可插拔渲染后端自动转为干净 Markdown。",
+        "通过浏览器渲染后端将 SPA/JS 页面转为干净 Markdown，并开启 screenshot_webpage 工具，让 AI 能直接查看网页实际排版、配色与视觉效果。",
       providerAria: "网页渲染后端",
       providerNone: "不启用（仅普通 HTTP 抓取）",
-      providerCrawl4ai: "Crawl4AI（自托管，推荐）",
+      providerCloudflare: "Cloudflare Browser Rendering（免服务器内存，推荐）",
+      providerCrawl4ai: "Crawl4AI（自托管）",
       providerFirecrawl: "Firecrawl（云 API / 自托管）",
-      providerJina: "Jina Reader（零部署即用）",
+      providerJina: "Jina Reader（仅文本，零部署）",
       modeLabel: "触发模式",
       modeAria: "网页渲染触发模式",
       modeAutoFallback: "SPA 空壳时自动回退（推荐）",
       modeAlways: "始终使用渲染后端",
+      cloudflareAccountIdLabel: "Cloudflare Account ID",
+      cloudflareAccountIdPlaceholder: "32 位 Cloudflare Account ID",
+      cloudflareHelp:
+        "调用 Cloudflare Browser Run REST API（/markdown 与 /screenshot）。创建自定义 API Token 时仅需勾选 Account → Browser Run: Edit 单一权限。",
+      cloudflareTokenPlaceholder: "Cloudflare API Token（Browser Run: Edit）",
       crawl4aiHelp:
         "自托管 Crawl4AI 容器地址（如使用 docker-compose.crawl4ai.yml 时的 http://crawl4ai:11235），API Token 可留空。",
       firecrawlHelp: "留空默认使用 https://api.firecrawl.dev，也可填写自托管 Firecrawl 地址。",
       jinaHelp: "留空默认使用 https://r.jina.ai，免 Key 即可使用（配置 Key 可提升速率上限）。",
       apiKeyPlaceholder: "可选 API 密钥 / Bearer Token",
+      dailyCapLabel: "每日硬上限（0 表示不限制）",
+      dailyCapHelp:
+        "达到上限后本地直接熔断，不再发远程请求。Cloudflare 默认 30 次/天，稳控在免费/包含额度内。",
+      monthlyCapLabel: "每月硬上限（0 表示不限制）",
+      monthlyCapHelp: "防止付费计划产生超额账单的月度熔断上限。Cloudflare 默认 500 次/月。",
     },
     image: {
       title: "图片生成",

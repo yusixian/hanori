@@ -1,7 +1,7 @@
 import { McpToolCallError } from "@cos-tool-bot/shared";
 import { createOnceGuard } from "./utils.js";
 import { describe, expect, it, vi } from "vitest";
-import { createMcpTools, type McpToolsOptions } from "./mcp.js";
+import { createMcpTools, type McpToolsOptions, type McpVisionImage } from "./mcp.js";
 
 function options(): McpToolsOptions {
   return {
@@ -64,6 +64,29 @@ describe("MCP tool access", () => {
     await expect(
       tools.mcp1_search?.execute?.({}, { toolCallId: "mcp-call", messages: [] }),
     ).resolves.toEqual({ error: "MCP tool call timed out" });
+  });
+
+  it("extracts MCP image content blocks into visionImages without leaking raw base64", async () => {
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]);
+    const configured = options();
+    configured.callTool = vi.fn(async () => [
+      { type: "text", text: "Captured screenshot" },
+      { type: "image", data: pngBytes.toString("base64"), mimeType: "image/png" },
+    ]);
+    const visionImages = new Map<string, McpVisionImage[]>();
+    const tools = createMcpTools(configured, { includeAdminTools: false }, undefined, visionImages);
+
+    const result = await tools.mcp1_search!.execute!({}, { toolCallId: "mcp-img-1", messages: [] });
+
+    expect(result).toMatchObject({
+      text: "Captured screenshot",
+      imageCount: 1,
+    });
+    expect(JSON.stringify(result)).not.toContain(pngBytes.toString("base64"));
+    const stored = visionImages.get("mcp-img-1");
+    expect(stored).toHaveLength(1);
+    expect(stored?.[0]?.mediaType).toBe("image/png");
+    expect(Array.from(stored?.[0]?.data ?? [])).toEqual(Array.from(pngBytes));
   });
 });
 

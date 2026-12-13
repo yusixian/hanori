@@ -19,8 +19,11 @@ function rendererSettings(renderer: RendererSettings): RendererSettings {
   return {
     provider: renderer.provider,
     ...(renderer.mode ? { mode: renderer.mode } : {}),
+    ...(renderer.accountId ? { accountId: renderer.accountId } : {}),
     ...(renderer.baseURL ? { baseURL: renderer.baseURL } : {}),
     ...(renderer.timeoutMs !== undefined ? { timeoutMs: renderer.timeoutMs } : {}),
+    ...(renderer.dailyCap !== undefined ? { dailyCap: renderer.dailyCap } : {}),
+    ...(renderer.monthlyCap !== undefined ? { monthlyCap: renderer.monthlyCap } : {}),
   };
 }
 
