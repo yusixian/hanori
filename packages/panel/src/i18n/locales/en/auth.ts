@@ -119,6 +119,18 @@ export const auth = {
     invitationLinkGenerated: "Invitation link ready. Copy it below.",
     resetLinkCopied: "Password reset link copied to clipboard.",
     resetLinkGenerated: "Password reset link ready. Copy it below.",
+    mobilePairingTitle: "Android companion pairing",
+    mobilePairingDescription:
+      "Generate a one-time 6-digit code valid for 10 minutes to sign in on the Hanori Android app without entering your password.",
+    mobilePairingGenerate: "Generate 6-digit code",
+    mobilePairingRegenerate: "Generate new code",
+    mobilePairingGenerating: "Generating…",
+    mobilePairingCodeLabel: "One-time pairing code",
+    mobilePairingServerLabel: "Server URL",
+    mobilePairingExpiresAt: "Expires at {{time}}",
+    mobilePairingCopyCode: "Copy code",
+    mobilePairingCopied: "Pairing code copied to clipboard.",
+    mobilePairingGenerated: "Pairing code ready. Enter it in the Hanori Android app.",
   },
   asr: {
     title: "Shared audio transcription",

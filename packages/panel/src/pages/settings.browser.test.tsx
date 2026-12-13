@@ -217,3 +217,23 @@ test("keeps mobile inputs through language changes and supports long member iden
     .toBeVisible();
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 });
+
+test("generates a one-time 6-digit Android pairing code for admins", async () => {
+  vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const existing = mocks.fetch.getMockImplementation()!;
+  mocks.fetch.mockImplementation((path: string, options?: RequestInit) =>
+    path === "/api/mobile/pairing-codes" && options?.method === "POST"
+      ? Promise.resolve(
+          response({
+            ok: true,
+            code: "482917",
+            expiresAt: "2026-12-13T16:10:00.000Z",
+          }),
+        )
+      : existing(path, options),
+  );
+  await render(<SettingsPage />);
+  await page.getByRole("button", { name: "Generate 6-digit code", exact: true }).click();
+  await expect.element(page.getByText("482 917", { exact: true })).toBeVisible();
+  await expect.element(page.getByRole("status")).toHaveTextContent("Pairing code copied");
+});

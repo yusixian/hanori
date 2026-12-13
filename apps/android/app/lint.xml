@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <issue id="NewApi" severity="error" />
+    <issue id="MissingPermission" severity="error" />
+    <issue id="ProtectedPermissions" severity="error" />
+    <issue id="UnrememberedMutableState" severity="error" />
+    <issue id="ComposeUnstableCollections" severity="warning" />
+
+    <issue id="ComposeModifierMissing" severity="warning" />
+    <issue id="ComposeNamingUppercase" severity="warning" />
+    <issue id="ComposeNamingLowercase" severity="warning" />
+    <issue id="ComposeParameterOrder" severity="warning" />
+    <issue id="ComposeContentEmitterReturningValues" severity="warning" />
+    <issue id="ComposeMultipleContentEmitters" severity="warning" />
+    <issue id="ComposeViewModelInjection" severity="warning" />
+    <issue id="ComposeViewModelForwarding" severity="warning" />
+    <issue id="ComposePreviewPublic" severity="warning" />
+    <issue id="ComposeModifierReused" severity="warning" />
+    <issue id="ComposeModifierWithoutDefault" severity="warning" />
+    <issue id="GradleDependency" severity="informational" />
+    <issue id="OldTargetApi" severity="warning" />
+    <issue id="MissingTranslation" severity="warning" />
+    <issue id="ExtraTranslation" severity="warning" />
+</lint>

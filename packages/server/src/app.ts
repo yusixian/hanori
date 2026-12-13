@@ -1,4 +1,5 @@
 import { systemDiagnosticsRoutes, type DiagnosticChecks } from "./routes/system-diagnostics.js";
+import { mobileAuthedRoutes, mobilePublicRoutes } from "./routes/mobile.js";
 import { promptVersionRoutes } from "./routes/prompt-versions.js";
 import { scheduledTaskRoutes } from "./routes/scheduled-tasks.js";
 import type { ScheduledTaskService } from "./services/scheduled-tasks.js";
@@ -383,6 +384,11 @@ export function createApp(options: AppOptions) {
     .route("/api/mcp-servers", mcpServerRoutes(db, mcpClientManager, encryptionKey))
     .use("/api/system/*", requireAppAccess(auth, db), requireRoles(ownerOrAdmin))
     .route("/api/system", systemDiagnosticsRoutes(baseURL, runtimeHealth, options.diagnostics))
+    .route("/api/mobile", mobilePublicRoutes({ runtimeHealth, auth }))
+    .use("/api/mobile/overview", requireAppAccess(auth, db))
+    .use("/api/mobile/pairing-codes", requireAppAccess(auth, db))
+    .use("/api/mobile/bots/*", requireAppAccess(auth, db))
+    .route("/api/mobile", mobileAuthedRoutes({ auth, db, botPool, timerRegistry, runtimeHealth }))
     .get("/api/health", (c) => c.json({ ok: true as const }))
     .get("/api/health/live", (c) => {
       const { version } = runtimeHealth.snapshot();
