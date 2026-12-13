@@ -1015,18 +1015,24 @@ export const aiSettings = {
       customHelp: "The custom API must implement a compatible POST /search endpoint.",
     },
     renderer: {
-      title: "Dynamic Webpage Renderer (SPA / JS)",
+      title: "Dynamic Webpage Renderer & Screenshot",
       description:
-        "Renders JS-heavy or SPA pages into clean Markdown when plain HTTP fetch hits an empty app shell or when the AI explicitly requests rendered output.",
+        "Renders JS-heavy or SPA pages into clean Markdown and unlocks screenshot_webpage so the AI can inspect real page layouts and visual design.",
       providerAria: "Webpage renderer provider",
       providerNone: "None (static HTTP fetch only)",
-      providerCrawl4ai: "Crawl4AI (Self-hosted, Recommended)",
+      providerCloudflare: "Cloudflare Browser Rendering (Zero-server RAM, Recommended)",
+      providerCrawl4ai: "Crawl4AI (Self-hosted)",
       providerFirecrawl: "Firecrawl (API / Self-hosted)",
-      providerJina: "Jina Reader (Zero-setup API)",
+      providerJina: "Jina Reader (Text-only API)",
       modeLabel: "Trigger Mode",
       modeAria: "Webpage renderer trigger mode",
       modeAutoFallback: "Auto fallback on SPA shell (Recommended)",
       modeAlways: "Always render via backend",
+      cloudflareAccountIdLabel: "Cloudflare Account ID",
+      cloudflareAccountIdPlaceholder: "32-character Cloudflare Account ID",
+      cloudflareHelp:
+        "Uses Cloudflare Browser Run REST API (/markdown and /screenshot). Create a Custom API Token with only Account → Browser Run: Edit permission.",
+      cloudflareTokenPlaceholder: "Cloudflare API Token (Browser Run: Edit)",
       crawl4aiHelp:
         "Self-hosted Crawl4AI container URL (e.g. http://crawl4ai:11235 via docker-compose.crawl4ai.yml). API token is optional.",
       firecrawlHelp:
@@ -1034,6 +1040,12 @@ export const aiSettings = {
       jinaHelp:
         "Leave empty to use https://r.jina.ai. Works without an API key (higher rate limits with a key).",
       apiKeyPlaceholder: "Optional API key / bearer token",
+      dailyCapLabel: "Daily Hard Cap (0 = unlimited)",
+      dailyCapHelp:
+        "Blocks remote render/screenshot calls once reached. Default 30/day for Cloudflare keeps usage safely inside free/included quotas.",
+      monthlyCapLabel: "Monthly Hard Cap (0 = unlimited)",
+      monthlyCapHelp:
+        "Monthly circuit breaker to prevent unexpected overage billing. Default 500/month for Cloudflare.",
     },
     image: {
       title: "Image Generation",

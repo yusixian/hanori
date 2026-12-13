@@ -1,8 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createWebTools, detectChallengePage, looksLikeSpaShell } from "./web.js";
+import {
+  createWebTools,
+  detectChallengePage,
+  getWebVisionImages,
+  looksLikeSpaShell,
+  resetWebRendererQuotaForTests,
+} from "./web.js";
 
 describe("pluggable web renderer adapters (#33)", () => {
   afterEach(() => {
+    resetWebRendererQuotaForTests();
     vi.restoreAllMocks();
   });
 
@@ -102,5 +109,104 @@ describe("pluggable web renderer adapters (#33)", () => {
     const challenged = await exec({ url: "https://protected.example.com" }, {});
     expect(challenged.renderedVia).toBe("firecrawl");
     expect(challenged.challengeDetected).toBe(true);
+  });
+
+  it("supports Cloudflare Browser Rendering markdown, screenshots, caching, and hard daily cap", async () => {
+    const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const fetchMock = vi.fn(async (input: string) => {
+      if (input.endsWith("/accounts/acc-123/browser-run/markdown")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({
+            success: true,
+            result: "# Richify\n\nRendered via Cloudflare Browser Run.",
+          }),
+        };
+      }
+      if (input.endsWith("/accounts/acc-123/browser-run/screenshot")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "image/jpeg" }),
+          arrayBuffer: async () => fakeJpeg.buffer,
+        };
+      }
+      throw new Error(`Unexpected URL: ${input}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const tools = createWebTools({
+      config: {
+        enabled: true,
+        renderer: {
+          provider: "cloudflare",
+          mode: "always",
+          accountId: "acc-123",
+          apiKey: "cf-token",
+          dailyCap: 2,
+          monthlyCap: 10,
+        },
+      },
+    });
+
+    expect(tools.screenshot_webpage).toBeDefined();
+
+    const fetchExec = tools.fetch_webpage!.execute as (
+      args: { url: string },
+      ctx: unknown,
+    ) => Promise<{ title: string; content: string; renderedVia?: string }>;
+    const page = await fetchExec({ url: "https://richify.example.com" }, {});
+    expect(page.renderedVia).toBe("cloudflare");
+    expect(page.title).toBe("Richify");
+    expect(page.content).toContain("Rendered via Cloudflare Browser Run");
+
+    const shotExec = tools.screenshot_webpage!.execute as (
+      args: { url: string; viewport?: "desktop" | "mobile"; fullPage?: boolean },
+      ctx: { toolCallId: string },
+    ) => Promise<{
+      url?: string;
+      viewport?: string;
+      cached?: boolean;
+      bytes?: number;
+      quotaExceeded?: boolean;
+      error?: string;
+    }>;
+
+    const firstShot = await shotExec(
+      { url: "https://richify.example.com", viewport: "desktop" },
+      { toolCallId: "shot-1" },
+    );
+    expect(firstShot.cached).toBe(false);
+    expect(firstShot.bytes).toBe(fakeJpeg.byteLength);
+    expect(getWebVisionImages(tools)?.get("shot-1")?.mediaType).toBe("image/jpeg");
+
+    // Repeated request hits cache without consuming quota
+    const cachedShot = await shotExec(
+      { url: "https://richify.example.com", viewport: "desktop" },
+      { toolCallId: "shot-2" },
+    );
+    expect(cachedShot.cached).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Next distinct remote call hits dailyCap (2) and is blocked locally before fetch()
+    const blocked = await shotExec(
+      { url: "https://another.example.com", viewport: "mobile" },
+      { toolCallId: "shot-3" },
+    );
+    expect(blocked.quotaExceeded).toBe(true);
+    expect(blocked.error).toContain("daily hard cap (2)");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("omits screenshot_webpage when Cloudflare prerequisites are incomplete", () => {
+    const tools = createWebTools({
+      config: {
+        enabled: true,
+        renderer: { provider: "cloudflare", accountId: "acc-123" },
+      },
+    });
+    expect(tools.screenshot_webpage).toBeUndefined();
   });
 });

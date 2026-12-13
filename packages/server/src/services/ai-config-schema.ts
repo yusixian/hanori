@@ -188,11 +188,14 @@ export const aiConfigSchema = z
           .optional(),
         renderer: z
           .object({
-            provider: z.enum(["none", "crawl4ai", "firecrawl", "jina"]),
+            provider: z.enum(["none", "cloudflare", "crawl4ai", "firecrawl", "jina"]),
             mode: z.enum(["auto_fallback", "always"]).optional(),
             apiKey: z.string().optional(),
+            accountId: z.string().trim().max(128).optional(),
             baseURL: z.string().trim().max(512).optional(),
             timeoutMs: z.number().int().min(3_000).max(60_000).optional(),
+            dailyCap: z.number().int().min(0).max(100_000).optional(),
+            monthlyCap: z.number().int().min(0).max(1_000_000).optional(),
           })
           .optional(),
         imageGeneration: z

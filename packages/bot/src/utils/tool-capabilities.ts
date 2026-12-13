@@ -9,6 +9,8 @@ import { getUnifiedSearchScopes } from "../tools/search.js";
 
 type SearchConfig = NonNullable<WebToolsConfig["search"]>;
 type PublicSearchConfig = NonNullable<WebToolsConfigPublic["search"]>;
+type RendererConfig = NonNullable<WebToolsConfig["renderer"]>;
+type PublicRendererConfig = NonNullable<WebToolsConfigPublic["renderer"]>;
 
 export type ToolPromptCapability =
   | "agent-delegation"
@@ -21,6 +23,7 @@ export type ToolPromptCapability =
   | "quote-sticker"
   | "sticker"
   | "web"
+  | "web-screenshot"
   | "web-search"
   | "unified-search";
 
@@ -35,6 +38,7 @@ const CAPABILITY_MARKER_TOOLS: Record<ToolPromptCapability, string> = {
   "quote-sticker": "create_quote_sticker",
   sticker: "send_sticker",
   web: "fetch_webpage",
+  "web-screenshot": "screenshot_webpage",
   "web-search": "web_search",
   "unified-search": "search",
 };
@@ -71,6 +75,37 @@ export function hasWebSearchProviderPrerequisites(
   }
 }
 
+export function hasWebRendererPrerequisites(
+  config: RendererConfig | PublicRendererConfig | undefined,
+  allowRedactedApiKey = false,
+): boolean {
+  if (!config || config.provider === "none") return false;
+  const apiKey = "apiKey" in config && Boolean(config.apiKey?.trim());
+  const redactedApiKey = "hasApiKey" in config && Boolean(config.hasApiKey);
+  const hasKey = apiKey || (allowRedactedApiKey && redactedApiKey);
+  switch (config.provider) {
+    case "cloudflare":
+      return Boolean(config.accountId?.trim()) && hasKey;
+    case "crawl4ai":
+    case "jina":
+      return true;
+    case "firecrawl":
+      return hasKey || Boolean(config.baseURL?.trim());
+  }
+}
+
+export function hasWebScreenshotPrerequisites(
+  config: RendererConfig | PublicRendererConfig | undefined,
+  allowRedactedApiKey = false,
+): boolean {
+  if (!hasWebRendererPrerequisites(config, allowRedactedApiKey)) return false;
+  return (
+    config!.provider === "cloudflare" ||
+    config!.provider === "crawl4ai" ||
+    config!.provider === "firecrawl"
+  );
+}
+
 export function deriveToolPromptCapabilities(
   input: ToolPromptCapabilityInput,
 ): ReadonlySet<ToolPromptCapability> {
@@ -92,6 +127,9 @@ export function deriveToolPromptCapabilities(
     capabilities.add("web");
     if (hasWebSearchProviderPrerequisites(input.webToolsConfig.search, true)) {
       capabilities.add("web-search");
+    }
+    if (hasWebScreenshotPrerequisites(input.webToolsConfig.renderer, true)) {
+      capabilities.add("web-screenshot");
     }
   }
 

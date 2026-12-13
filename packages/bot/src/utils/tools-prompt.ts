@@ -81,6 +81,11 @@ export function buildExtendedToolsPrompt(opts: ExtendedToolsPromptOptions): stri
       );
     }
     lines.push("- fetch_webpage: 获取网页正文内容");
+    if (opts.capabilities.has("web-screenshot")) {
+      lines.push(
+        "- screenshot_webpage: 截取网页实际渲染画面并查看视觉排版、配色与图表（仅在需要看视觉效果时使用，受配额限制）",
+      );
+    }
   }
 
   if (opts.capabilities.has("image-generation")) {
