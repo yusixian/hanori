@@ -157,6 +157,12 @@ import { createCacheFingerprint, createToolSchemaHash } from "../utils/prompt-ca
 import { createMetaPrefixStreamFilter, stripMetaPrefix } from "../utils/strip-meta-prefix.js";
 import { createThinkingStreamFilter, stripThinkingContent } from "../utils/strip-thinking.js";
 import {
+  downloadMessageTextDocuments,
+  formatTextDocumentContext,
+  isReadableTextDocument,
+  type TextDocumentUnavailableReason,
+} from "../utils/text-document.js";
+import {
   createAiSelectionRuntime,
   type AiProviderRuntime,
   type AiSelectionMutations,
@@ -1265,8 +1271,17 @@ export function createAiReplyHandler(
     });
   }
 
-  // Per-chat recently received files (for save_received_file tool)
-  const recentReceivedFiles = new Map<number, ReceivedFile[]>();
+  // Per-chat/topic recently received files (for save_received_file tool)
+  const recentReceivedFiles = new Map<string, ReceivedFile[]>();
+  const RECENT_RECEIVED_FILES_CAP = 500;
+  function rememberReceivedFiles(scopeKey: string, files: ReceivedFile[]): void {
+    recentReceivedFiles.delete(scopeKey);
+    recentReceivedFiles.set(scopeKey, files);
+    if (recentReceivedFiles.size > RECENT_RECEIVED_FILES_CAP) {
+      const oldestKey = recentReceivedFiles.keys().next().value;
+      if (oldestKey !== undefined) recentReceivedFiles.delete(oldestKey);
+    }
+  }
 
   // Recent bot message IDs per chat (for edit/delete tools)
   const recentBotMessageIds = new Map<number, number[]>();
@@ -1792,11 +1807,25 @@ export function createAiReplyHandler(
     if (!isPrivate) {
       const buffer = getOrCreateBuffer(chatId);
       bufferedGroupText = describeGroupMessageForHistory(msg);
-      const bufferedVisualFiles = personalizationEnabled
-        ? extractFilesFromMessage(msg).filter(
-            (f) => f.type === "photo" || f.type === "sticker" || f.mime_type?.startsWith("image/"),
+      const incomingFiles = extractFilesFromMessage(msg);
+      const bufferedFiles = personalizationEnabled
+        ? incomingFiles.filter(
+            (f) =>
+              f.type === "photo" ||
+              f.type === "sticker" ||
+              f.mime_type?.startsWith("image/") ||
+              isReadableTextDocument(f),
           )
         : [];
+      const incomingReusableFiles = personalizationEnabled
+        ? incomingFiles.filter((f) => f.type !== "sticker")
+        : [];
+      if (incomingReusableFiles.length > 0) {
+        rememberReceivedFiles(
+          engagementScopeKey(chatId, msg.is_topic_message ? msg.message_thread_id : undefined),
+          incomingReusableFiles,
+        );
+      }
       if (bufferedGroupText) {
         buffer.push({
           messageId: msg.message_id,
@@ -1807,7 +1836,7 @@ export function createAiReplyHandler(
           timestamp: Date.now(),
           threadId: msg.is_topic_message ? msg.message_thread_id : undefined,
           ...(forwardOrigin ? { forwardOrigin } : {}),
-          ...(bufferedVisualFiles.length > 0 ? { files: bufferedVisualFiles } : {}),
+          ...(bufferedFiles.length > 0 ? { files: bufferedFiles } : {}),
         });
       }
       groupBufferSnapshot = buffer
@@ -2251,17 +2280,35 @@ export function createAiReplyHandler(
         // Create per-request once guard to prevent duplicate side-effect tool calls
         const onceGuard = createOnceGuard();
 
-        // Extract received files metadata
+        const fileScopeKey = engagementScopeKey(
+          chatId,
+          msg.is_topic_message ? msg.message_thread_id : undefined,
+        );
+        // Extract received and replied-to files metadata
         const receivedFiles = extractFilesFromMessage(msg);
         const reusableReceivedFiles = receivedFiles.filter((file) => file.type !== "sticker");
-        if (receivedFiles.length) {
-          recentReceivedFiles.set(chatId, reusableReceivedFiles);
-        }
         const messageText = msg.text ?? msg.caption ?? "";
 
         // Extract reply-to message metadata
         const replyMsg = ctx.reply_to_message;
         const replyFiles = extractFilesFromMessage(replyMsg);
+        const reusableReplyFiles = replyFiles.filter((file) => file.type !== "sticker");
+        const turnSaveableFiles: ReceivedFile[] = [];
+        const seenSaveableIds = new Set<string>();
+        for (const file of [...reusableReceivedFiles, ...reusableReplyFiles]) {
+          if (seenSaveableIds.has(file.file_id)) continue;
+          seenSaveableIds.add(file.file_id);
+          turnSaveableFiles.push(file);
+        }
+        const hasTurnFileScope = receivedFiles.length > 0 || reusableReplyFiles.length > 0;
+        if (personalizationEnabled && hasTurnFileScope) {
+          rememberReceivedFiles(fileScopeKey, turnSaveableFiles);
+        }
+        const interactionReceivedFiles = hasTurnFileScope
+          ? turnSaveableFiles
+          : personalizationEnabled
+            ? recentReceivedFiles.get(fileScopeKey)
+            : undefined;
         const toolsetConfig: TurnToolsetConfig = {
           quotes: config.quotes,
           runtimeDiagnostics: config.runtimeDiagnostics,
@@ -2338,7 +2385,7 @@ export function createAiReplyHandler(
             onTimerFiredPersist: config.onTimerFiredPersist,
             dataDir: config.dataFiles?.dataDir,
             token: config.token,
-            receivedFiles: recentReceivedFiles.get(chatId),
+            receivedFiles: interactionReceivedFiles,
             timeoutConfig: config.timeoutConfig,
             timerMaxSeconds,
           },
@@ -2405,27 +2452,47 @@ export function createAiReplyHandler(
             message: "Video sticker frames unavailable; continuing with metadata only",
             meta: { chatId, context, ...details },
           });
+        const onTextDocumentUnavailable = (
+          context: "current" | "reply" | "context",
+          details: { fileId: string; fileName?: string; reason: TextDocumentUnavailableReason },
+        ) =>
+          onLog?.({
+            level: "warn",
+            message: "Text document attachment unavailable; continuing with metadata only",
+            meta: { chatId, context, ...details },
+          });
         // Collect up to 2 recent stickers/images from recent group context messages (last 10 min)
         // so the model can see stickers/photos sent right before a follow-up text message.
+        const receivedFileIds = new Set<string>(receivedFiles.map((f) => f.file_id));
+        const uniqueReplyFiles = replyFiles.filter((f) => !receivedFileIds.has(f.file_id));
         const existingFileIds = new Set<string>([
-          ...receivedFiles.map((f) => f.file_id),
-          ...replyFiles.map((f) => f.file_id),
+          ...receivedFileIds,
+          ...uniqueReplyFiles.map((f) => f.file_id),
         ]);
         const contextMediaEntries: Array<{ file: ReceivedFile; userName: string }> = [];
+        const contextTextFiles: ReceivedFile[] = [];
         if (!isPrivate && personalizationEnabled) {
           const recentCutoff = Date.now() - 10 * 60_000;
-          const recentWindow = groupBufferSnapshot
+          const isVisualFile = (file: ReceivedFile) =>
+            file.type === "photo" ||
+            file.type === "sticker" ||
+            file.mime_type?.startsWith("image/") === true;
+          const recentVisualWindow = groupBufferSnapshot
             .filter(
               (entry) =>
                 entry.messageId !== msg.message_id &&
                 entry.timestamp >= recentCutoff &&
-                entry.files &&
-                entry.files.length > 0,
+                entry.files?.some(isVisualFile),
             )
             .slice(-5);
-          for (let i = recentWindow.length - 1; i >= 0 && contextMediaEntries.length < 2; i--) {
-            const entry = recentWindow[i]!;
+          for (
+            let i = recentVisualWindow.length - 1;
+            i >= 0 && contextMediaEntries.length < 2;
+            i--
+          ) {
+            const entry = recentVisualWindow[i]!;
             for (const file of entry.files ?? []) {
+              if (!isVisualFile(file)) continue;
               if (existingFileIds.has(file.file_id)) continue;
               existingFileIds.add(file.file_id);
               contextMediaEntries.push({ file, userName: entry.userName });
@@ -2433,6 +2500,33 @@ export function createAiReplyHandler(
             }
           }
           contextMediaEntries.reverse();
+
+          const hasDirectOrReplyTextDoc =
+            receivedFiles.some(isReadableTextDocument) ||
+            uniqueReplyFiles.some(isReadableTextDocument);
+          if (!hasDirectOrReplyTextDoc && userId !== undefined) {
+            const textCutoff = Date.now() - 2 * 60_000;
+            for (
+              let i = groupBufferSnapshot.length - 1;
+              i >= 0 && contextTextFiles.length < 1;
+              i--
+            ) {
+              const entry = groupBufferSnapshot[i]!;
+              if (
+                entry.messageId === msg.message_id ||
+                entry.userId !== userId ||
+                entry.timestamp < textCutoff
+              ) {
+                continue;
+              }
+              for (const file of entry.files ?? []) {
+                if (!isReadableTextDocument(file) || existingFileIds.has(file.file_id)) continue;
+                existingFileIds.add(file.file_id);
+                contextTextFiles.push(file);
+                break;
+              }
+            }
+          }
         }
         const contextFiles = contextMediaEntries.map((item) => item.file);
         const [
@@ -2442,6 +2536,9 @@ export function createAiReplyHandler(
           videoFrames,
           replyVideoFrames,
           contextVideoFrames,
+          downloadedTextDocs,
+          downloadedReplyTextDocs,
+          downloadedContextTextDocs,
         ] = await Promise.all([
           receivedFiles.length
             ? downloadMessageImages(
@@ -2505,6 +2602,41 @@ export function createAiReplyHandler(
                 (details) => onVideoStickerUnavailable("context", details),
               )
             : { images: [], visualStatusByIndex: new Map() },
+          receivedFiles.length
+            ? downloadMessageTextDocuments({
+                api: ctx.api,
+                token: config.token,
+                files: receivedFiles,
+                timeoutMs: imageDownloadTimeout,
+                signal: executionContext.signal,
+                onUnavailable: (details) => onTextDocumentUnavailable("current", details),
+              })
+            : [],
+          uniqueReplyFiles.length
+            ? downloadMessageTextDocuments({
+                api: ctx.api,
+                token: config.token,
+                files: uniqueReplyFiles,
+                timeoutMs: imageDownloadTimeout,
+                signal: executionContext.signal,
+                onUnavailable: (details) => onTextDocumentUnavailable("reply", details),
+              })
+            : [],
+          contextTextFiles.length
+            ? downloadMessageTextDocuments({
+                api: ctx.api,
+                token: config.token,
+                files: contextTextFiles,
+                timeoutMs: imageDownloadTimeout,
+                signal: executionContext.signal,
+                onUnavailable: (details) => onTextDocumentUnavailable("context", details),
+              })
+            : [],
+        ]);
+        const textDocumentContextDesc = formatTextDocumentContext([
+          { label: "被回复消息附件文本内容", documents: downloadedReplyTextDocs },
+          { label: "当前消息附件文本内容", documents: downloadedTextDocs },
+          { label: "最近群聊同发送者附件文本内容", documents: downloadedContextTextDocs },
         ]);
         const orderImages = (images: ModelImageBuffer[]) =>
           images.sort(
@@ -2684,7 +2816,13 @@ export function createAiReplyHandler(
         const quoteIdContext = quoteSourceIds.length
           ? `[本轮可用语录来源消息 ID：${quoteSourceIds.join(", ")}]`
           : "";
-        const textContent = [ownContent, generationContextDesc, quoteIdContext, ...coalescedLines]
+        const textContent = [
+          ownContent,
+          textDocumentContextDesc,
+          generationContextDesc,
+          quoteIdContext,
+          ...coalescedLines,
+        ]
           .filter(Boolean)
           .join("\n");
         const retrievalQuery = [rawContent || messageText, ...coalescedExtras.map((e) => e.text)]

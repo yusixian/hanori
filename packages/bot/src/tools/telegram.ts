@@ -680,10 +680,13 @@ export function createTelegramTools(options: TelegramToolsOptions): Record<strin
 
     tools.save_received_file = tool({
       description:
-        "保存用户发来的文件/图片到 data/received 目录。保存后可用 send_photo/send_document 的 local:received/filename 发送回去。",
+        "保存当前消息、被回复消息或本聊天最近收到的用户文件/图片到 data/received 目录。保存后可用 send_photo/send_document 的 local:received/filename 发送回去。",
       inputSchema: zodToAiSchema(
         z.object({
-          index: z.number().optional().describe("附件序号（从0开始），默认0"),
+          index: z
+            .number()
+            .optional()
+            .describe("附件序号（从0开始，当前消息附件在前、被回复消息附件在后），默认0"),
           filename: z.string().describe("保存的文件名，如 photo.jpg、report.pdf"),
         }),
       ),
@@ -698,6 +701,9 @@ export function createTelegramTools(options: TelegramToolsOptions): Record<strin
         if (!resolved) return { error: "无效文件名或路径" };
 
         try {
+          if (file.file_size != null && file.file_size > MAX_FILE_SIZE) {
+            return { error: "文件过大（超过 20MB）" };
+          }
           const tgFile = await api.getFile(file.file_id);
           if (!tgFile.file_path) return { error: "无法获取文件路径" };
 
