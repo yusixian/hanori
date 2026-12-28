@@ -597,4 +597,112 @@ describe("ai-reply text document attachments", () => {
 
     expect(lastUserText(0)).toContain("survives-sticker-burst");
   });
+
+  it("recovers with a concise retry when reasoning exhausts maxOutputTokens with empty visible text", async () => {
+    const emptyLengthResult = () => {
+      async function* textStream() {
+        // empty visible stream because reasoning exhausted maxOutputTokens
+      }
+      return {
+        textStream: textStream(),
+        text: Promise.resolve(""),
+        steps: Promise.resolve([]),
+        usage: Promise.resolve({ inputTokens: 100, outputTokens: 0, totalTokens: 100 }),
+        totalUsage: Promise.resolve({ inputTokens: 100, outputTokens: 0, totalTokens: 100 }),
+        finishReason: Promise.resolve("length"),
+      };
+    };
+
+    streamTextMock
+      .mockImplementationOnce(() => emptyLengthResult())
+      .mockImplementationOnce(() => streamResult("看到了完整 protocol.txt，共 5 行！"));
+
+    const getFile = vi.fn().mockResolvedValue({ file_path: "documents/protocol.txt" });
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation(
+        async () => new Response("line1\nline2\nline3\nline4\nline5", { status: 200 }),
+      );
+
+    const runtime = createAiReplyHandler(createConfig());
+    runtimes.push(runtime);
+
+    const ctx = groupContext(
+      { message_id: 902, text: "sample 现在能看到吗" },
+      {
+        getFile,
+        replyTo: {
+          message_id: 901,
+          date: Math.floor(Date.now() / 1000),
+          chat: { id: -100, type: "supergroup", title: "Test Group" },
+          from: { id: 42, is_bot: false, first_name: "huige" },
+          document: {
+            file_id: "proto-901",
+            file_unique_id: "proto-901-u",
+            file_name: "protocol.txt",
+            file_size: 29,
+            mime_type: "text/plain",
+          },
+        },
+      },
+    );
+    await runtime.handler(ctx, vi.fn());
+
+    expect(streamTextMock).toHaveBeenCalledTimes(2);
+    expect(streamTextMock.mock.calls[0]?.[0]?.maxOutputTokens).toBeUndefined();
+    expect(streamTextMock.mock.calls[1]?.[0]?.tools).toBeUndefined();
+    expect(ctx.resolveWait).toHaveBeenCalledWith(
+      expect.stringContaining("看到了完整 protocol.txt"),
+      expect.anything(),
+    );
+  });
+
+  it("applies default 16384 maxOutputTokens only for OpenRouter when unset, keeping other providers uncapped", async () => {
+    const openRouterRuntime = createAiReplyHandler(
+      createConfig({ baseURL: "https://openrouter.ai/api/v1" }),
+    );
+    runtimes.push(openRouterRuntime);
+    await openRouterRuntime.handler(
+      groupContext({ message_id: 905, text: "sample hello" }),
+      vi.fn(),
+    );
+    expect(streamTextMock.mock.calls[0]?.[0]?.maxOutputTokens).toBe(16_384);
+
+    const customRuntime = createAiReplyHandler(
+      createConfig({
+        baseURL: "https://openrouter.ai/api/v1",
+        models: [{ id: "test-model", capabilities: ["tool_calling"], maxTokens: 32_768 }],
+      }),
+    );
+    runtimes.push(customRuntime);
+    await customRuntime.handler(groupContext({ message_id: 906, text: "sample hello" }), vi.fn());
+    expect(streamTextMock.mock.calls[1]?.[0]?.maxOutputTokens).toBe(32_768);
+  });
+
+  it("explains length exhaustion when both initial call and concise retry produce empty text", async () => {
+    const emptyLengthResult = () => {
+      async function* textStream() {}
+      return {
+        textStream: textStream(),
+        text: Promise.resolve(""),
+        steps: Promise.resolve([]),
+        usage: Promise.resolve({ inputTokens: 100, outputTokens: 0, totalTokens: 100 }),
+        totalUsage: Promise.resolve({ inputTokens: 100, outputTokens: 0, totalTokens: 100 }),
+        finishReason: Promise.resolve("length"),
+      };
+    };
+    streamTextMock.mockImplementation(() => emptyLengthResult());
+
+    const runtime = createAiReplyHandler(createConfig());
+    runtimes.push(runtime);
+
+    const ctx = groupContext({ message_id: 910, text: "sample 解一道超难题" });
+    await runtime.handler(ctx, vi.fn());
+
+    expect(streamTextMock).toHaveBeenCalledTimes(2);
+    expect(ctx.resolveWait).toHaveBeenCalledWith(
+      "(AI 思考/输出达到长度上限，未生成可见回复，请重试或让我分步作答)",
+      expect.anything(),
+    );
+  });
 });

@@ -699,7 +699,11 @@ async function handleEmptyText(
       message: "AI returned empty text",
       meta: { chatId, userId, finishReason },
     });
-    const replyMsgId = await safeReply(ctx, "(AI 未生成回复内容)");
+    const fallbackText =
+      finishReason === "length"
+        ? "(AI 思考/输出达到长度上限，未生成可见回复，请重试或让我分步作答)"
+        : "(AI 未生成回复内容)";
+    const replyMsgId = await safeReply(ctx, fallbackText);
     if (replyMsgId) chatBotMsgIds.push(replyMsgId);
     return replyMsgId !== undefined;
   }
@@ -1359,7 +1363,24 @@ export function createAiReplyHandler(
       });
   }
 
-  const DEFAULT_MAX_OUTPUT_TOKENS = 8_192;
+  const OPENROUTER_DEFAULT_MAX_OUTPUT_TOKENS = 16_384;
+
+  function resolveMaxOutputTokens(
+    configuredMaxTokens: number | undefined,
+    baseURL: string | undefined,
+  ): number | undefined {
+    if (configuredMaxTokens !== undefined) return configuredMaxTokens;
+    if (!baseURL) return undefined;
+    try {
+      const host = new URL(baseURL).hostname.toLowerCase();
+      if (host === "openrouter.ai" || host.endsWith(".openrouter.ai")) {
+        return OPENROUTER_DEFAULT_MAX_OUTPUT_TOKENS;
+      }
+    } catch {
+      return undefined;
+    }
+    return undefined;
+  }
 
   function recoverySelection(
     selection: import("./ai-selection.js").ResolvedAiSelection,
@@ -1370,7 +1391,10 @@ export function createAiReplyHandler(
       providerId: selection.providerId,
       providerFormat: selection.providerRuntime.providerFormat,
       temperature: selection.modelEntry?.temperature,
-      maxTokens: selection.modelEntry?.maxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
+      maxTokens: resolveMaxOutputTokens(
+        selection.modelEntry?.maxTokens,
+        selection.providerRuntime.baseURL,
+      ),
       providerOptions: buildModelProviderOptions(
         selection.modelEntry,
         selection.providerRuntime.providerFormat,
@@ -1401,7 +1425,10 @@ export function createAiReplyHandler(
           modelId: selection.modelId,
           providerId: selection.providerId,
           temperature: selection.modelEntry?.temperature,
-          maxTokens: selection.modelEntry?.maxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
+          maxTokens: resolveMaxOutputTokens(
+            selection.modelEntry?.maxTokens,
+            selection.providerRuntime.baseURL,
+          ),
           providerOptions: buildModelProviderOptions(
             selection.modelEntry,
             selection.providerRuntime.providerFormat,
@@ -3222,7 +3249,10 @@ export function createAiReplyHandler(
           toolChoice,
           abortSignal: AbortSignal.any([perStepAbort.signal, providerAbort.signal]),
           temperature: modelEntry?.temperature,
-          maxOutputTokens: modelEntry?.maxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
+          maxOutputTokens: resolveMaxOutputTokens(
+            modelEntry?.maxTokens,
+            currentProviderRuntime.baseURL,
+          ),
           providerOptions: buildModelProviderOptions(
             modelEntry,
             currentProviderRuntime.providerFormat,
@@ -3397,39 +3427,137 @@ export function createAiReplyHandler(
         const steps = await result.steps;
         const responseSelection = recovery.streamSelections.at(-1) ?? recovery.selection();
         diagnostic({ stage: "model", outcome: "succeeded", code: "model_succeeded" });
+        const cleanTurnText = (rawText: string) => {
+          const afterThink = stripThinkingContent(rawText, ({ pattern, strippedLength }) => {
+            onLog?.({
+              level: "info",
+              message: `Stripped thinking content from segment text (pattern: ${pattern}, ${strippedLength} chars)`,
+              meta: { chatId, userId },
+            });
+          });
+          return stripMetaPrefix(afterThink, ({ pattern, strippedLength }) => {
+            onLog?.({
+              level: "warn",
+              message: `Stripped meta prefix from segment text (pattern: ${pattern}, ${strippedLength} chars)`,
+              meta: { chatId, userId },
+            });
+          });
+        };
         const responseTexts = getTurnResponseTexts(finalText, steps)
-          .map((rawText) => {
-            const afterThink = stripThinkingContent(rawText, ({ pattern, strippedLength }) => {
-              onLog?.({
-                level: "info",
-                message: `Stripped thinking content from segment text (pattern: ${pattern}, ${strippedLength} chars)`,
-                meta: { chatId, userId },
-              });
-            });
-            return stripMetaPrefix(afterThink, ({ pattern, strippedLength }) => {
-              onLog?.({
-                level: "warn",
-                message: `Stripped meta prefix from segment text (pattern: ${pattern}, ${strippedLength} chars)`,
-                meta: { chatId, userId },
-              });
-            });
-          })
+          .map(cleanTurnText)
           .filter((text) => text.trim());
-        const text = responseTexts.join("\n\n");
-        const pendingText = responseTexts
+        let text = responseTexts.join("\n\n");
+        let pendingText = responseTexts
           .filter((part) => !isTextCoveredByDeliveries(part, deliveredMultiMessages))
           .join("\n\n");
         const deliveredMultiMessageContent = deliveredMultiMessages.join("\n");
-        const emptyResponse = !text.trim() && !deliveredMultiMessageContent.trim();
+        let emptyResponse = !text.trim() && !deliveredMultiMessageContent.trim();
+        let usage = await result.usage;
+        const totalUsage = await result.totalUsage;
+        let finishReason = await result.finishReason;
+        const extraUsageRecords: Array<{
+          selection: RecoverySelection;
+          usage: typeof usage;
+          steps: Array<typeof usage>;
+        }> = [];
+
+        if (
+          emptyResponse &&
+          finishReason === "length" &&
+          !streamStarted &&
+          !sentViaMultiMessage &&
+          successfulToolEffectCount === 0 &&
+          !imageCompletion &&
+          !capturedStreamError &&
+          !aiDisabled &&
+          !manualAbort?.signal.aborted &&
+          executionContext.isCurrent()
+        ) {
+          onLog?.({
+            level: "warn",
+            message:
+              "AI exhausted maxOutputTokens with empty visible text; retrying for concise answer",
+            meta: {
+              chatId,
+              userId,
+              model: responseSelection.modelId,
+              providerId: responseSelection.providerId,
+              maxOutputTokens: resolveMaxOutputTokens(
+                modelEntry?.maxTokens,
+                currentProviderRuntime.baseURL,
+              ),
+              usage,
+            },
+          });
+          const retryProviderAbort = new AbortController();
+          let retryStreamError: unknown;
+          try {
+            perStepAbort.reset();
+            const retryResult = streamText({
+              onError: ({ error }) => {
+                retryStreamError = error;
+                retryProviderAbort.abort(error);
+              },
+              model: recovery.model,
+              maxRetries: 0,
+              messages: [
+                ...messages,
+                {
+                  role: "user",
+                  content:
+                    "[系统提示：你上一轮内部思考耗尽了输出长度上限，未能产出可见正文。请不要展开冗长推导，直接用简洁清晰的文字回复用户；若题目较复杂，先明确说出你已读到的关键内容并给出简要思路。]",
+                },
+              ],
+              abortSignal: AbortSignal.any([perStepAbort.signal, retryProviderAbort.signal]),
+              temperature: modelEntry?.temperature,
+              maxOutputTokens: resolveMaxOutputTokens(
+                modelEntry?.maxTokens,
+                currentProviderRuntime.baseURL,
+              ),
+              providerOptions: buildModelProviderOptions(
+                modelEntry,
+                currentProviderRuntime.providerFormat,
+              ),
+            });
+            const retryRawText = await resolveCompleteStreamText(
+              retryResult.text,
+              retryStreamError,
+            );
+            const retryCleaned = cleanTurnText(retryRawText).trim();
+            const retryUsage = await retryResult.usage;
+            const retryFinishReason = await retryResult.finishReason;
+            extraUsageRecords.push({
+              selection: recovery.streamSelections.at(-1) ?? responseSelection,
+              usage: retryUsage,
+              steps: [retryUsage],
+            });
+            if (retryCleaned) {
+              text = retryCleaned;
+              pendingText = retryCleaned;
+              emptyResponse = false;
+              usage = retryUsage;
+              finishReason = retryFinishReason;
+            }
+          } catch (retryErr) {
+            if (!executionContext.isCurrent() || manualAbort?.signal.aborted) throw retryErr;
+            onLog?.({
+              level: "warn",
+              message: "Length-exhausted empty reply recovery failed",
+              meta: {
+                chatId,
+                userId,
+                error: retryErr instanceof Error ? retryErr.message : String(retryErr),
+              },
+            });
+          }
+        }
+
         diagnostic({
           stage: "response",
           outcome: emptyResponse ? "skipped" : "succeeded",
           ...(emptyResponse ? { code: "empty_response" as const } : {}),
         });
         const trailingTextCovered = sentViaMultiMessage && !pendingText;
-        const usage = await result.usage;
-        const totalUsage = await result.totalUsage;
-        const finishReason = await result.finishReason;
         stopChatActionHeartbeat();
         stopChatActionHeartbeat = undefined;
         let sentFinalText = false;
@@ -3568,6 +3696,7 @@ export function createAiReplyHandler(
             ];
         for (const record of [
           ...usageRecords,
+          ...extraUsageRecords,
           ...recovery.repairUsages.map((record) => ({ ...record, steps: [record.usage] })),
         ])
           config.onTokenUsage?.({
