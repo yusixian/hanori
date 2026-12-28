@@ -12,3 +12,13 @@ condition = "AND"
 regexTarget = "secret"
 paths = ['''(^|/)scripts/check-dokploy-compose\.mjs$''']
 regexes = ['''^validation-secret-at-least-32-characters$''']
+
+[[rules.allowlists]]
+description = "Synthetic image preset key fixtures in unit tests"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''(^|/)packages/bot/src/tools/image-generation\.test\.ts$''',
+  '''(^|/)packages/server/src/services/image-generation-service\.test\.ts$''',
+]
+regexes = ['''^tsubaki-35-(?:pro|flash)$''']
