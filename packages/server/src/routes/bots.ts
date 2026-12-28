@@ -37,11 +37,14 @@ import {
 } from "../services/ai-config-public-view.js";
 import {
   aiConfigSchema,
-  isValidModelDiscoveryPath,
   modelDiscoveryPathSchema,
   normalizeBaseURLForComparison,
 } from "../services/ai-config-schema.js";
 import type { ModelCapabilityService } from "../services/model-capability-service.js";
+import {
+  fetchUpstreamProviderModels,
+  type ProviderModelSyncService,
+} from "../services/provider-model-sync.js";
 import { decrypt, encrypt, maskToken } from "../utils/crypto.js";
 import { getMapPlacesMonthlyUsage, testMapToolsConnection } from "../services/map-places.js";
 import { createDataFilesLoader } from "../utils/data-files-loader.js";
@@ -279,85 +282,6 @@ const aiModelsSchema = z.object({
   modelDiscoveryPath: modelDiscoveryPathSchema.optional(),
 });
 
-const aiModelsResponseSchema = z.object({
-  data: z
-    .array(
-      z.object({
-        id: z.string().trim().min(1),
-        owned_by: z.string().optional(),
-      }),
-    )
-    .max(5_000),
-});
-
-const MODEL_DISCOVERY_TIMEOUT_MS = 15_000;
-const MAX_UPSTREAM_ERROR_LENGTH = 500;
-const MAX_UPSTREAM_ERROR_BYTES = 16 * 1024;
-const MAX_MODEL_DISCOVERY_RESPONSE_BYTES = 2 * 1024 * 1024;
-
-function resolveModelDiscoveryURL(baseURL: string, path: string): string | null {
-  if (!isValidModelDiscoveryPath(path)) return null;
-
-  try {
-    const normalizedBaseURL = normalizeBaseURLForComparison(baseURL);
-    const parsedBaseURL = new URL(normalizedBaseURL);
-    if (parsedBaseURL.protocol !== "http:" && parsedBaseURL.protocol !== "https:") return null;
-    const resolved = new URL(`${normalizedBaseURL}${path}`);
-    return resolved.origin === parsedBaseURL.origin ? resolved.toString() : null;
-  } catch {
-    return null;
-  }
-}
-
-function sanitizeDiscoveryError(detail: string, apiKey: string): string {
-  const redacted = detail.replaceAll(apiKey, "[REDACTED]").replace(/\s+/g, " ").trim();
-  if (!redacted) return "";
-  return redacted.length > MAX_UPSTREAM_ERROR_LENGTH
-    ? `${redacted.slice(0, MAX_UPSTREAM_ERROR_LENGTH)}…`
-    : redacted;
-}
-
-async function readResponseTextLimited(response: Response, maxBytes: number): Promise<string> {
-  const contentLength = Number(response.headers.get("content-length"));
-  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-    throw new Error(`Upstream response exceeds the ${maxBytes}-byte limit`);
-  }
-  if (!response.body) return "";
-
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    totalBytes += value.byteLength;
-    if (totalBytes > maxBytes) {
-      await reader.cancel();
-      throw new Error(`Upstream response exceeds the ${maxBytes}-byte limit`);
-    }
-    chunks.push(value);
-  }
-
-  const combined = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    combined.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(combined);
-}
-
-async function readSafeUpstreamError(response: Response, apiKey: string): Promise<string> {
-  try {
-    return sanitizeDiscoveryError(
-      await readResponseTextLimited(response, MAX_UPSTREAM_ERROR_BYTES),
-      apiKey,
-    );
-  } catch (error) {
-    return error instanceof Error ? error.message : "Unable to read upstream error response";
-  }
-}
-
 function automaticGroupImpressions(config: AiConfigStored | null) {
   const memory = config?.botMemoryConfig;
   return (
@@ -375,6 +299,7 @@ export function botsRoutes(
   botLifecycleService?: BotLifecycleService,
   chatAiSelectionService?: ChatAiSelectionService,
   memoryConsolidationPreview?: MemoryConsolidationPreviewPort,
+  providerModelSyncService?: ProviderModelSyncService,
 ) {
   return new Hono<{ Variables: AuthVariables }>()
     .get(
@@ -728,10 +653,12 @@ export function botsRoutes(
       if (!chatAiSelectionService) {
         return c.json({ ok: false as const, error: "AI selection service is unavailable" }, 503);
       }
+      const botId = c.req.param("botId");
       try {
+        await providerModelSyncService?.syncAllProviders(botId).catch(() => {});
         return c.json({
           ok: true as const,
-          data: await chatAiSelectionService.readGlobal(c.req.param("botId")),
+          data: await chatAiSelectionService.readGlobal(botId),
           canManage: canManageAiSelection(c.get("authMember").role),
         });
       } catch (error) {
@@ -1339,15 +1266,21 @@ export function botsRoutes(
       let apiKey = draftApiKey;
       let baseURL = body.baseURL;
       let modelDiscoveryPath = body.modelDiscoveryPath;
+      let isDraftConnectionOverride = false;
 
       if (storedProvider) {
+        const storedDiscoveryPath =
+          storedProvider.modelDiscoveryPath ?? DEFAULT_MODEL_DISCOVERY_PATH;
         baseURL ??= storedProvider.baseURL;
-        modelDiscoveryPath ??= storedProvider.modelDiscoveryPath ?? DEFAULT_MODEL_DISCOVERY_PATH;
+        modelDiscoveryPath ??= storedDiscoveryPath;
 
         const changedBaseURL =
           body.baseURL !== undefined &&
           normalizeBaseURLForComparison(body.baseURL) !==
             normalizeBaseURLForComparison(storedProvider.baseURL);
+        const changedDiscoveryPath =
+          body.modelDiscoveryPath !== undefined && body.modelDiscoveryPath !== storedDiscoveryPath;
+        isDraftConnectionOverride = Boolean(draftApiKey || changedBaseURL || changedDiscoveryPath);
         if (changedBaseURL && !draftApiKey) {
           return c.json(
             {
@@ -1396,97 +1329,39 @@ export function botsRoutes(
       if (!modelDiscoveryPath) {
         return c.json({ ok: false as const, error: "Model discovery is disabled" }, 400);
       }
-      const discoveryURL = resolveModelDiscoveryURL(baseURL, modelDiscoveryPath);
-      if (!discoveryURL) {
-        return c.json(
-          {
-            ok: false as const,
-            error: "Model discovery path must be a relative path beginning with a single slash",
-          },
-          400,
-        );
+
+      const fetched = await fetchUpstreamProviderModels({
+        baseURL,
+        apiKey,
+        modelDiscoveryPath,
+        modelCapabilityService,
+      });
+      if (!fetched.ok) {
+        return c.json({ ok: false as const, error: fetched.error }, fetched.status);
       }
 
-      try {
-        const res = await fetch(discoveryURL, {
-          headers: { Authorization: `Bearer ${apiKey}` },
-          redirect: "error",
-          signal: AbortSignal.timeout(MODEL_DISCOVERY_TIMEOUT_MS),
-        });
-        if (!res.ok) {
-          const upstreamDetail = await readSafeUpstreamError(res, apiKey);
-          return c.json(
-            {
-              ok: false as const,
-              error: `Model discovery failed with HTTP ${res.status}${
-                upstreamDetail ? `: ${upstreamDetail}` : ""
-              }`,
-            },
-            502,
-          );
-        }
-        let payload: unknown;
+      if (storedProvider && !isDraftConnectionOverride && providerModelSyncService) {
         try {
-          payload = JSON.parse(
-            await readResponseTextLimited(res, MAX_MODEL_DISCOVERY_RESPONSE_BYTES),
+          const applied = await providerModelSyncService.applyDiscoveredModelsToStoredProvider(
+            botId,
+            storedProvider.id,
+            fetched.data,
           );
-        } catch (error) {
-          if (
-            error instanceof Error &&
-            (error.name === "TimeoutError" || error.name === "AbortError")
-          ) {
-            throw error;
+          if (applied) {
+            return c.json({
+              ok: true as const,
+              data: fetched.data,
+              synced: true as const,
+              changed: applied.changed,
+              revision: applied.revision,
+            });
           }
-          const detail = error instanceof Error ? error.message : String(error);
-          return c.json(
-            {
-              ok: false as const,
-              error: `Model discovery returned an invalid response: ${detail}`,
-            },
-            502,
-          );
+        } catch {
+          // Return discovered models even if background persistence failed.
         }
-        const parsed = aiModelsResponseSchema.safeParse(payload);
-        if (!parsed.success) {
-          return c.json(
-            {
-              ok: false as const,
-              error: "Model discovery returned an invalid response",
-            },
-            502,
-          );
-        }
-        const seenModelIds = new Set<string>();
-        return c.json({
-          ok: true as const,
-          data: parsed.data.data.flatMap((model) => {
-            if (seenModelIds.has(model.id)) return [];
-            seenModelIds.add(model.id);
-            return [
-              {
-                id: model.id,
-                owned_by: model.owned_by,
-                capabilities: modelCapabilityService.inferCapabilities(model.id),
-              },
-            ];
-          }),
-        });
-      } catch (err) {
-        if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
-          return c.json(
-            {
-              ok: false as const,
-              error: `Model discovery timed out after ${MODEL_DISCOVERY_TIMEOUT_MS / 1000} seconds`,
-            },
-            504,
-          );
-        }
-        const msg = sanitizeDiscoveryError(
-          err instanceof Error ? err.message : String(err),
-          apiKey,
-        );
-        return c.json({ ok: false as const, error: `Failed to fetch models: ${msg}` }, 502);
       }
+
+      return c.json({ ok: true as const, data: fetched.data });
     })
     .get("/:botId/memory/review", async (c) => {
       if (!ownerOrAdmin.has(c.get("authMember").role))

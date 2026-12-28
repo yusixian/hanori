@@ -71,6 +71,7 @@ export interface AiSelectionRuntime {
     modelId: string;
   }): Readonly<ResolvedAiSelection> | undefined;
   applyAiSelectionSnapshot(snapshot: AiSelectionSnapshot): void;
+  updateProviderModels(providerId: string, models: ModelEntry[], defaultModel?: string): void;
   setModel(chatId: number, modelId: string, actorTelegramUserId: number): Promise<void>;
   resetModel(chatId: number, actorTelegramUserId: number): Promise<void>;
   setProvider(chatId: number, providerId: string, actorTelegramUserId: number): Promise<void>;
@@ -207,6 +208,17 @@ export function createAiSelectionRuntime(config: AiSelectionRuntimeConfig): AiSe
     },
     applyAiSelectionSnapshot(snapshot) {
       currentSnapshot = freezeSnapshot(snapshot);
+    },
+    updateProviderModels(providerId, models, defaultModel) {
+      const existing = providerRegistry.get(providerId);
+      if (!existing) return;
+      providerRegistry.set(providerId, {
+        ...existing,
+        models: [...models],
+        ...(defaultModel !== undefined && defaultModel.trim()
+          ? { defaultModel: defaultModel.trim() }
+          : {}),
+      });
     },
     async setModel(chatId, modelId, actorTelegramUserId) {
       const current = resolve(chatId);

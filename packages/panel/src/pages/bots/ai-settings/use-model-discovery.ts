@@ -3,12 +3,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fetchProviderModels, modelDiscoveryPath } from "./model-discovery";
 
+export interface ModelDiscoverySyncMeta {
+  synced: boolean;
+  changed: boolean;
+  revision?: string;
+}
+
 type DiscoveryInput = {
   botId: string;
   enabled: boolean;
   providers: AiProviderEntryPublic[];
   apiKeys: Record<string, string>;
-  onDiscover: (providerId: string, models: ModelEntry[]) => void;
+  onDiscover: (providerId: string, models: ModelEntry[], meta?: ModelDiscoverySyncMeta) => void;
 };
 
 function connectionKey(provider: AiProviderEntryPublic, apiKey: string) {
@@ -56,14 +62,24 @@ export function useModelDiscovery(input: DiscoveryInput) {
       return rest;
     });
     try {
-      const models = await fetchProviderModels(
+      const result = await fetchProviderModels(
         botId,
         provider,
         apiKey,
         controller.signal,
         t("models.fetchError"),
       );
-      if (isCurrent()) latest.current.onDiscover(providerId, models);
+      if (isCurrent()) {
+        if (result.synced) {
+          latest.current.onDiscover(providerId, result.models, {
+            synced: result.synced,
+            changed: result.changed,
+            revision: result.revision,
+          });
+        } else {
+          latest.current.onDiscover(providerId, result.models);
+        }
+      }
     } catch (error) {
       if (isCurrent()) {
         setErrors((previous) => ({

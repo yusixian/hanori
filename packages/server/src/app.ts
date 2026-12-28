@@ -72,6 +72,7 @@ import type { TelegramMembershipVerifier } from "./services/mini-app-access-poli
 import type { MiniAppAccessService } from "./services/mini-app-access-service.js";
 import type { GroupConfigService } from "./services/group-config-service.js";
 import type { ChatAiSelectionService } from "./services/chat-ai-selection-service.js";
+import type { ProviderModelSyncService } from "./services/provider-model-sync.js";
 import type { BotLifecycleService } from "./services/bot-lifecycle-service.js";
 import type { BotSettingsService } from "./services/bot-settings-service.js";
 import { MiniAppLogService } from "./services/mini-app-log-service.js";
@@ -110,6 +111,7 @@ interface AppOptions {
   miniAppAccessService: MiniAppAccessService;
   groupConfigService: GroupConfigService;
   chatAiSelectionService: ChatAiSelectionService;
+  providerModelSyncService?: ProviderModelSyncService;
   botLifecycleService: BotLifecycleService;
   botSettingsService: BotSettingsService;
   imageGenerationService: ImageGenerationService;
@@ -147,6 +149,7 @@ export function createApp(options: AppOptions) {
     miniAppAccessService,
     groupConfigService,
     chatAiSelectionService,
+    providerModelSyncService,
     botLifecycleService,
     botSettingsService,
     imageGenerationService,
@@ -225,6 +228,7 @@ export function createApp(options: AppOptions) {
         accessService: miniAppAccessService,
         groupConfigService,
         chatAiSelectionService,
+        providerModelSyncService,
         botLifecycleService,
         botSettingsService,
         logService: new MiniAppLogService(db),
@@ -335,6 +339,7 @@ export function createApp(options: AppOptions) {
         botLifecycleService,
         chatAiSelectionService,
         memoryConsolidationPreview,
+        providerModelSyncService,
       ),
     )
     .route("/api/bots", cosInsideRoutes(db))

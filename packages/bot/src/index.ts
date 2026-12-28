@@ -13,6 +13,7 @@ import type {
   ImageGenerationReceiptConfig,
   ImageGenerationRequestSnapshot,
   MediaTranscriptionPort,
+  ModelEntry,
   TokenUsageRecord,
   UserPrivacyCallbacks,
 } from "@cos-tool-bot/shared";
@@ -93,10 +94,12 @@ export type AiReplyBotConfig = Omit<
 
 export interface BotAiSelectionRuntime {
   applyAiSelectionSnapshot(snapshot: AiSelectionSnapshot): void;
+  updateProviderModels(providerId: string, models: ModelEntry[], defaultModel?: string): void;
 }
 
 export interface AiSelectionCallbacks extends AiSelectionMutations {
   onBotReady?: (runtime: BotAiSelectionRuntime) => void;
+  refreshModelsForChat?: (chatId: number, providerId: string) => Promise<void>;
 }
 
 export interface BotTimerHandlers {
@@ -646,6 +649,7 @@ export function createBot(config: BotConfig) {
 
     config.aiSelectionCallbacks?.onBotReady?.({
       applyAiSelectionSnapshot: result.applyAiSelectionSnapshot,
+      updateProviderModels: result.updateProviderModels,
     });
 
     resolveHarnessAssistant = (chatId, userId) => {
@@ -813,10 +817,17 @@ export function createBot(config: BotConfig) {
 
   // Register /model command if models are configured
   if (config.aiReply?.models?.length && aiSetModelForChat && aiGetSelectionForChat) {
+    const refreshModelsForChat = config.aiSelectionCallbacks?.refreshModelsForChat
+      ? async (chatId: number) => {
+          const { providerId } = aiGetSelectionForChat!(chatId);
+          await config.aiSelectionCallbacks!.refreshModelsForChat!(chatId, providerId);
+        }
+      : undefined;
     const modelCmd = createModelCommand({
       getSelectionForChat: aiGetSelectionForChat,
       setModelForChat: aiSetModelForChat,
       resetModelForChat: aiResetModelForChat!,
+      refreshModelsForChat,
     });
     commandRegistry.registerConfigurable(
       "model",

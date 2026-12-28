@@ -475,6 +475,7 @@ export const aiConfigSchema = z
           maxTokens: z.number().positive().optional(),
           thinking: z.enum(["enabled", "disabled"]).optional(),
           thinkingBudget: z.number().int().optional(),
+          manual: z.boolean().optional(),
         }),
       )
       .optional(),
@@ -546,6 +547,7 @@ export const aiConfigSchema = z
                 maxTokens: z.number().positive().optional(),
                 thinking: z.enum(["enabled", "disabled"]).optional(),
                 thinkingBudget: z.number().int().optional(),
+                manual: z.boolean().optional(),
               }),
             )
             .optional(),

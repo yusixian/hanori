@@ -91,7 +91,7 @@ export function renameProviderModelReferences({
               ...replaceProviderModels(
                 provider,
                 (provider.models ?? []).map((model) =>
-                  model.id === currentId ? { ...model, id: nextId } : model,
+                  model.id === currentId ? { ...model, id: nextId, manual: true } : model,
                 ),
               ),
               defaultModel: provider.defaultModel === currentId ? nextId : provider.defaultModel,

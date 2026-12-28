@@ -1,5 +1,9 @@
 import { client } from "@/lib/client";
-import type { AiProviderEntryPublic, ModelEntry } from "@cos-tool-bot/shared";
+import {
+  syncProviderModels,
+  type AiProviderEntryPublic,
+  type ModelEntry,
+} from "@cos-tool-bot/shared";
 
 export function modelDiscoveryPath(provider: AiProviderEntryPublic) {
   return provider.modelDiscoveryPath ?? "/models";
@@ -9,16 +13,7 @@ export function mergeDiscoveredModels(
   provider: AiProviderEntryPublic,
   discovered: ModelEntry[],
 ): AiProviderEntryPublic {
-  const models = [...(provider.models ?? [])];
-  const known = new Set(models.map((model) => model.id));
-  const excluded = new Set(provider.excludedModelIds);
-  for (const model of discovered) {
-    if (known.has(model.id) || excluded.has(model.id)) continue;
-    models.push({ id: model.id, capabilities: model.capabilities });
-    known.add(model.id);
-  }
-  if (models.length === (provider.models?.length ?? 0)) return provider;
-  return { ...provider, models, defaultModel: provider.defaultModel || models[0]!.id };
+  return syncProviderModels(provider, discovered);
 }
 
 export function replaceProviderModels(provider: AiProviderEntryPublic, models: ModelEntry[]) {
@@ -49,13 +44,20 @@ function formatApiError(error: unknown, fallback: string) {
   return fallback;
 }
 
+export interface ProviderModelsFetchResult {
+  models: ModelEntry[];
+  synced: boolean;
+  changed: boolean;
+  revision?: string;
+}
+
 export async function fetchProviderModels(
   botId: string,
   provider: AiProviderEntryPublic,
   apiKey: string,
   signal: AbortSignal,
   fallbackError: string,
-): Promise<ModelEntry[]> {
+): Promise<ProviderModelsFetchResult> {
   const response = await client.api.bots[":botId"]["ai-models"].$post(
     {
       param: { botId },
@@ -72,5 +74,10 @@ export async function fetchProviderModels(
   if (!body.ok) {
     throw new Error(formatApiError("error" in body ? body.error : undefined, fallbackError));
   }
-  return body.data;
+  return {
+    models: body.data,
+    synced: "synced" in body && body.synced === true,
+    changed: "changed" in body && body.changed === true,
+    revision: "revision" in body && typeof body.revision === "string" ? body.revision : undefined,
+  };
 }

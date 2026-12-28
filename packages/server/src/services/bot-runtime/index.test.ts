@@ -255,7 +255,10 @@ describe("assembleBotRuntime", () => {
       fireTimer: vi.fn(async () => true),
       cancelPendingTimer: vi.fn(),
     };
-    const botSelection: BotAiSelectionRuntime = { applyAiSelectionSnapshot: vi.fn() };
+    const botSelection: BotAiSelectionRuntime = {
+      applyAiSelectionSnapshot: vi.fn(),
+      updateProviderModels: vi.fn(),
+    };
     const projected = {
       global: { activeProviderId: "chat-provider", activeModelId: null },
       chats: { "-1001": { providerId: "chat-provider", modelId: "chat-model" } },

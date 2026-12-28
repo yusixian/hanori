@@ -14,6 +14,8 @@ export interface ModelEntry {
   maxTokens?: number;
   thinking?: "enabled" | "disabled";
   thinkingBudget?: number;
+  /** True when explicitly added or renamed by the owner; discovery sync never prunes it. */
+  manual?: boolean;
 }
 
 export interface AiProviderEntry {

@@ -65,6 +65,7 @@ import { TelegramDirectoryService } from "./services/telegram-directory-service.
 import { MiniAppAccessService } from "./services/mini-app-access-service.js";
 import { GroupConfigService } from "./services/group-config-service.js";
 import { ChatAiSelectionService } from "./services/chat-ai-selection-service.js";
+import { ProviderModelSyncService } from "./services/provider-model-sync.js";
 import { BotLifecycleService } from "./services/bot-lifecycle-service.js";
 import { BotSettingsService } from "./services/bot-settings-service.js";
 import { UsageGovernor } from "./services/usage-governor.js";
@@ -441,6 +442,16 @@ const chatAiSelectionService = new ChatAiSelectionService(
   (botId, operation) => botPool.withAiConfigLock(botId, operation),
 );
 botPool.setChatAiSelectionService(chatAiSelectionService, chatAiSelectionRuntimeRegistry);
+const providerModelSyncService = new ProviderModelSyncService({
+  db,
+  encryptionKey: env.ENCRYPTION_KEY,
+  modelCapabilityService,
+  withAiConfigLock: (botId, operation) => botPool.withAiConfigLock(botId, operation),
+  chatAiSelectionService,
+  chatAiSelectionRuntimeRegistry,
+  logger,
+});
+botPool.setProviderModelSyncService(providerModelSyncService);
 const botLifecycleService = new BotLifecycleService(db, {
   getStatus: (botId) => botPool.getManager(botId)?.status ?? "stopped",
   start: (botId) => botPool.startBot(botId),
@@ -649,6 +660,7 @@ const app = createApp({
   miniAppAccessService,
   groupConfigService,
   chatAiSelectionService,
+  providerModelSyncService,
   botLifecycleService,
   botSettingsService,
   imageGenerationService,

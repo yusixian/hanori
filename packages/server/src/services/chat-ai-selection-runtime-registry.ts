@@ -1,3 +1,5 @@
+import type { ModelEntry } from "@cos-tool-bot/shared";
+
 export interface ChatAiSelectionPair {
   readonly providerId: string;
   readonly modelId: string | null;
@@ -12,6 +14,7 @@ export interface ChatAiSelectionRuntimeSnapshot {
 
 export interface ChatAiSelectionRuntime {
   apply(snapshot: ChatAiSelectionRuntimeSnapshot): Promise<void>;
+  updateProviderModels?: (providerId: string, models: ModelEntry[], defaultModel?: string) => void;
 }
 
 export type ChatAiSelectionPublishResult =
@@ -56,6 +59,18 @@ export class ChatAiSelectionRuntimeRegistry {
 
   getAppliedRevision(botId: string): string | null {
     return this.entries.get(botId)?.appliedRevision ?? null;
+  }
+
+  updateProviderModels(
+    botId: string,
+    providerId: string,
+    models: ModelEntry[],
+    defaultModel?: string,
+  ): boolean {
+    const entry = this.entries.get(botId);
+    if (!entry?.runtime.updateProviderModels) return false;
+    entry.runtime.updateProviderModels(providerId, models, defaultModel);
+    return true;
   }
 
   async publish(

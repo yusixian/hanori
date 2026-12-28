@@ -399,10 +399,18 @@ function createAiSelectionCallbacks(
           apply: async (snapshot) => {
             runtime.applyAiSelectionSnapshot(toBotAiSelectionSnapshot(snapshot));
           },
+          updateProviderModels: (providerId, models, defaultModel) => {
+            runtime.updateProviderModels(providerId, models, defaultModel);
+          },
         };
         return registry.register(botId, adapter);
       });
     },
+    refreshModelsForChat: services.providerModelSyncService
+      ? async (_chatId, providerId) => {
+          await services.providerModelSyncService!.syncProvider(botId, providerId);
+        }
+      : undefined,
   };
 }
 

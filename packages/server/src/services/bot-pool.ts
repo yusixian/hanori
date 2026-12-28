@@ -85,6 +85,7 @@ import { UserPrivacyService } from "./user-privacy-service.js";
 import { GenerationLibraryService } from "./generation-library-service.js";
 import type { EngagementSampleService } from "./engagement-sample-service.js";
 import type { ChatAiSelectionRuntimeRegistry } from "./chat-ai-selection-runtime-registry.js";
+import type { ProviderModelSyncService } from "./provider-model-sync.js";
 
 const GENERATION_RECOVERY_CONCURRENCY = 3;
 const GENERATION_RECOVERY_BATCH_SIZE = GENERATION_RECOVERY_CONCURRENCY;
@@ -236,6 +237,10 @@ export class BotPool {
   ): void {
     this.services.chatAiSelectionService = service;
     this.services.chatAiSelectionRuntimeRegistry = runtimeRegistry;
+  }
+
+  setProviderModelSyncService(service: Pick<ProviderModelSyncService, "syncProvider">): void {
+    this.services.providerModelSyncService = service;
   }
 
   async notifyScheduledTaskFailure(task: ScheduledTaskRecord, error: string): Promise<void> {

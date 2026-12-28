@@ -42,7 +42,10 @@ test("adds comma and newline separated model IDs and makes the first model defau
     .fill("gpt-4.1, gpt-4.1\n  Claude-3  \n");
   await page.getByRole("button", { name: "Add", exact: true }).click();
 
-  expect(onModelsChange).toHaveBeenCalledWith([{ id: "gpt-4.1" }, { id: "Claude-3" }]);
+  expect(onModelsChange).toHaveBeenCalledWith([
+    { id: "gpt-4.1", manual: true },
+    { id: "Claude-3", manual: true },
+  ]);
   expect(onActiveModelChange).toHaveBeenCalledWith("gpt-4.1");
   await expect
     .element(page.getByRole("status"))

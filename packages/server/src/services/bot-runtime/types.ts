@@ -17,6 +17,7 @@ import type { BotManagerConfig, BotManagerOptions } from "../bot-manager.js";
 import type { BotMemoryStore } from "../bot-memory-store.js";
 import type { ChatAiSelectionRuntimeRegistry } from "../chat-ai-selection-runtime-registry.js";
 import type { ChatAiSelectionService } from "../chat-ai-selection-service.js";
+import type { ProviderModelSyncService } from "../provider-model-sync.js";
 import type { ChatSummaryService } from "../chat-summary-service.js";
 import type { ConversationStore } from "../conversation-store.js";
 import type { DbLogger } from "../db-logger.js";
@@ -80,6 +81,7 @@ export interface BotRuntimeServices {
   generationInsertFallbacks: PendingGenerationInsertFallbackTracker;
   chatAiSelectionService?: ChatAiSelectionPort;
   chatAiSelectionRuntimeRegistry?: ChatAiSelectionRuntimeRegistry;
+  providerModelSyncService?: Pick<ProviderModelSyncService, "syncProvider">;
   backupService?: BackupService;
   rssFeedService?: RssFeedService;
   mcpClientManager?: McpClientManager;

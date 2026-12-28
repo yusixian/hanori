@@ -571,7 +571,9 @@ describe("createBot command registry", () => {
     );
 
     const replies = telegramApi.requests.filter(({ method }) => method === "sendMessage");
-    expect((replies.at(-1)!.body as { text: string }).text).toContain("当前模型: `model-a-2`");
+    expect((replies.at(-1)!.body as { text: string }).text).toContain(
+      "当前模型: <code>model-a-2</code>",
+    );
   });
 
   it("allows an ordinary user to change only the current chat selection when configured", async () => {

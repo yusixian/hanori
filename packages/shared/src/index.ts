@@ -2,6 +2,7 @@ export * from "./affinity.js";
 export * from "./ai-config.js";
 export * from "./ai-execution.js";
 export * from "./ai-providers.js";
+export * from "./model-discovery.js";
 export * from "./ai-selection.js";
 export * from "./ai-tools.js";
 export * from "./backup.js";

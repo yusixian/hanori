@@ -249,4 +249,26 @@ describe("AiSelectionRuntime", () => {
       providerRuntime: { id: "provider-b" },
     });
   });
+
+  it("hot-updates provider models in memory without restarting the bot", async () => {
+    const runtime = createRuntime();
+    runtime.updateProviderModels("provider-a", [
+      { id: "model-a" },
+      { id: "fresh-live-model", label: "Fresh" },
+    ]);
+
+    await runtime.setModel(-100, "fresh-live-model", 42);
+    expect(runtime.resolve(-100)).toMatchObject({
+      providerId: "provider-a",
+      modelId: "fresh-live-model",
+      modelEntry: { id: "fresh-live-model", label: "Fresh" },
+    });
+
+    // Pruning a previously selected model falls back cleanly to defaultModel.
+    runtime.updateProviderModels("provider-a", [{ id: "model-a" }]);
+    expect(runtime.resolve(-100)).toMatchObject({
+      providerId: "provider-a",
+      modelId: "model-a",
+    });
+  });
 });

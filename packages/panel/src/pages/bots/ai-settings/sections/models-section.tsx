@@ -61,7 +61,7 @@ export function ModelsSection({
     const uniqueIds = [...new Set(parsed)];
     const existingIds = new Set(models.map((model) => model.id));
     const idsToAdd = uniqueIds.filter((modelId) => !existingIds.has(modelId));
-    const nextModels = [...models, ...idsToAdd.map((id) => ({ id }))];
+    const nextModels = [...models, ...idsToAdd.map((id) => ({ id, manual: true as const }))];
     const skipped = parsed.length - idsToAdd.length;
 
     if (idsToAdd.length > 0) {

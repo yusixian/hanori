@@ -967,6 +967,7 @@ export function createAiReplyHandler(
   ) => Promise<void>;
   resetProviderForChat: (chatId: number, actorTelegramUserId: number) => Promise<void>;
   applyAiSelectionSnapshot: (snapshot: AiSelectionSnapshot) => void;
+  updateProviderModels: (providerId: string, models: ModelEntry[], defaultModel?: string) => void;
   getSelectionForChat: (chatId: number) => {
     providerId: string;
     modelId: string;
@@ -4445,6 +4446,7 @@ export function createAiReplyHandler(
     setProviderForChat,
     resetProviderForChat,
     applyAiSelectionSnapshot: selectionRuntime.applyAiSelectionSnapshot,
+    updateProviderModels: selectionRuntime.updateProviderModels,
     getSelectionForChat: (chatId) => {
       const selection = selectionRuntime.resolve(chatId);
       return {

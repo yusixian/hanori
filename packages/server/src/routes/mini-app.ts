@@ -17,6 +17,7 @@ import {
   ChatAiSelectionError,
   type ChatAiSelectionService,
 } from "../services/chat-ai-selection-service.js";
+import type { ProviderModelSyncService } from "../services/provider-model-sync.js";
 import { BotLifecycleError, type BotLifecycleService } from "../services/bot-lifecycle-service.js";
 import { BotSettingsError, type BotSettingsService } from "../services/bot-settings-service.js";
 import type { MiniAppLogService } from "../services/mini-app-log-service.js";
@@ -156,6 +157,7 @@ export interface MiniAppRoutesOptions {
     | "setDisplayPolicy"
     | "retryPublish"
   >;
+  providerModelSyncService?: Pick<ProviderModelSyncService, "syncAllProviders">;
   botLifecycleService?: Pick<BotLifecycleService, "read" | "enable" | "disable" | "restart">;
   botSettingsService?: Pick<BotSettingsService, "read" | "patch">;
   logService?: Pick<MiniAppLogService, "read">;
@@ -1106,6 +1108,7 @@ export function miniAppRoutes(options: MiniAppRoutesOptions) {
         return c.json({ ok: false as const, error: "AI selection is not available" }, 503);
       }
       try {
+        await options.providerModelSyncService?.syncAllProviders(botId).catch(() => {});
         return c.json({
           ok: true as const,
           options: await options.chatAiSelectionService.listOptions(botId),
@@ -1131,6 +1134,7 @@ export function miniAppRoutes(options: MiniAppRoutesOptions) {
         return c.json({ ok: false as const, error: "AI selection is not available" }, 503);
       }
       try {
+        await options.providerModelSyncService?.syncAllProviders(botId).catch(() => {});
         return c.json({
           ok: true as const,
           global: await options.chatAiSelectionService.readGlobal(botId),

@@ -273,13 +273,42 @@ export function BotAiSettingsPage() {
     enabled: configBotId === botId && !loading && activeSection === "providers",
     providers: config.providers,
     apiKeys: providerApiKeys,
-    onDiscover: (providerId, models) => {
-      setConfig((previous) => ({
-        ...previous,
-        providers: previous.providers.map((provider) =>
-          provider.id === providerId ? mergeDiscoveredModels(provider, models) : provider,
-        ),
-      }));
+    onDiscover: (providerId, models, meta) => {
+      if (meta?.synced && meta.revision) {
+        revisionRef.current = meta.revision;
+      }
+      setConfig((previous) => {
+        const nextConfig = {
+          ...previous,
+          providers: previous.providers.map((provider) =>
+            provider.id === providerId ? mergeDiscoveredModels(provider, models) : provider,
+          ),
+        };
+        if (meta?.synced && savedDraftRef.current !== "") {
+          const previousSerialized = serializeDraft(
+            previous,
+            triggerWordsText,
+            stickerPacksText,
+            summaryConfig,
+            imageOcrConfig,
+            executionConfig,
+          );
+          if (savedDraftRef.current === previousSerialized) {
+            savedDraftRef.current = serializeDraft(
+              nextConfig,
+              triggerWordsText,
+              stickerPacksText,
+              summaryConfig,
+              imageOcrConfig,
+              executionConfig,
+            );
+          }
+        }
+        return nextConfig;
+      });
+      if (meta?.synced && meta.changed) {
+        void loadGlobalSelection();
+      }
     },
   });
   const setActiveSection = (section: AiSettingsSectionId) => {

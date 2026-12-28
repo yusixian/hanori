@@ -13,19 +13,24 @@ const provider: AiProviderEntryPublic = {
   defaultModel: "kept",
   models: [
     { id: "kept", label: "Custom", temperature: 0.7, capabilities: ["vision"] },
-    { id: "manual" },
+    { id: "manual", manual: true },
+    { id: "stale-discovered", capabilities: ["tool_calling"] },
   ],
   excludedModelIds: ["removed"],
 };
 
-test("merges new unique IDs while preserving overrides, manual models, exclusions and the default", () => {
+test("merges new unique IDs and prunes stale models while preserving overrides, manual models, exclusions and the default", () => {
   const updated = mergeDiscoveredModels(provider, [
     { id: "kept", capabilities: [] },
     { id: "removed" },
     { id: "new", capabilities: ["reasoning"] },
     { id: "new", capabilities: [] },
   ]);
-  expect(updated.models).toEqual([...provider.models!, { id: "new", capabilities: ["reasoning"] }]);
+  expect(updated.models).toEqual([
+    { id: "kept", label: "Custom", temperature: 0.7, capabilities: ["vision"] },
+    { id: "manual", manual: true },
+    { id: "new", capabilities: ["reasoning"] },
+  ]);
   expect(updated.defaultModel).toBe("kept");
   expect(mergeDiscoveredModels(provider, [])).toBe(provider);
 });
@@ -37,8 +42,11 @@ test("keeps removed models excluded until explicitly restored, scoped to each pr
   expect(
     mergeDiscoveredModels({ ...removed, id: "other", excludedModelIds: [] }, discovered).models,
   ).toHaveLength(3);
-  const restored = replaceProviderModels(removed, [...removed.models!, { id: "removed" }]);
-  expect(restored.excludedModelIds).toEqual(["manual"]);
+  const restored = replaceProviderModels(removed, [
+    ...removed.models!,
+    { id: "removed", manual: true },
+  ]);
+  expect(restored.excludedModelIds).toEqual(["manual", "stale-discovered"]);
 });
 
 test("chooses the first allowed discovered model only when a provider has no default", () => {
