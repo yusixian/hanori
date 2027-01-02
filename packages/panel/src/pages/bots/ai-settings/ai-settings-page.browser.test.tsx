@@ -540,6 +540,141 @@ test("discards the live selection draft and unlocks the catalog save state", asy
     .toHaveTextContent("Provider A");
 });
 
+/** Keeps one stored config whose revision advances on every write, like the server does. */
+function stubRevisionedServer() {
+  const provider = (id: string, label: string) => ({
+    id,
+    label,
+    hasApiKey: true,
+    baseURL: `https://${id}.example/v1`,
+    defaultModel: id.replace("provider", "model"),
+    models: [{ id: id.replace("provider", "model") }],
+  });
+  const server = {
+    revision: 1,
+    config: {
+      ...DEFAULT_CONFIG,
+      activeProviderId: "provider-a",
+      activeModelId: "model-a",
+      providers: [provider("provider-a", "Provider A"), provider("provider-b", "Provider B")],
+    } as AiConfigPublic,
+    saves: [] as Array<{ status: number; body: Record<string, unknown> }>,
+    write(change: Partial<AiConfigPublic>) {
+      server.config = { ...server.config, ...change };
+      server.revision += 1;
+    },
+  };
+  const revision = () => `revision-${server.revision}`;
+  const selection = (): GlobalAiSelection => ({
+    ...GLOBAL_SELECTION,
+    revision: revision(),
+    selection: {
+      ...GLOBAL_SELECTION.selection,
+      providerId: server.config.activeProviderId!,
+      modelId: server.config.activeModelId!,
+    },
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = requestMethod(input, init);
+      if (url.endsWith("/api/bots/test-id/ai-config")) {
+        if (method === "PUT") {
+          const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          if (body.revision !== revision()) {
+            server.saves.push({ status: 409, body });
+            return Response.json(
+              {
+                ok: false,
+                code: "stale_revision",
+                error: "AI configuration changed since it was loaded",
+                latest: { data: server.config, revision: revision() },
+              },
+              { status: 409 },
+            );
+          }
+          server.saves.push({ status: 200, body });
+          server.write({ systemPrompt: String(body.systemPrompt) });
+        }
+        return Response.json({ ok: true, data: server.config, revision: revision() });
+      }
+      if (url.endsWith("/api/bots/test-id/ai-selection")) {
+        if (method === "PATCH") {
+          const body = JSON.parse(String(init?.body)) as { providerId: string; modelId: string };
+          server.write({ activeProviderId: body.providerId, activeModelId: body.modelId });
+          return Response.json({ ok: true, data: { global: selection() } });
+        }
+        return Response.json({ ok: true, data: selection(), canManage: true });
+      }
+      if (url.endsWith("/api/authz/me")) {
+        return Response.json({ data: { member: { role: "owner" } } });
+      }
+      if (url.endsWith("/api/bots/test-id")) {
+        return Response.json({ ok: true, data: { id: "test-id", platform: "telegram" } });
+      }
+      return Response.json({ ok: false }, { status: 404 });
+    }),
+  );
+  return server;
+}
+
+test("saves a prompt after the live selection was applied on the same page", async () => {
+  const server = stubRevisionedServer();
+  const { router } = await renderAiSettings("/bots/test-id/ai?section=providers");
+  await page.getByRole("combobox", { name: "Live reply Provider" }).click();
+  await page.getByRole("option", { name: "Provider B" }).click();
+  await page.getByRole("button", { name: "Apply selection" }).click();
+  await expect.element(page.getByText("The panel matches the saved selection.")).toBeVisible();
+
+  await router.navigate("/bots/test-id/ai?section=replies");
+  await page.getByPlaceholder("You are a helpful assistant…").fill("New prompt");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+
+  await expect.element(page.getByText("All changes saved")).toBeVisible();
+  expect(server.saves.map((save) => save.status)).toEqual([409, 200]);
+  expect(server.saves[1]?.body).toMatchObject({
+    systemPrompt: "New prompt",
+    activeProviderId: "provider-b",
+  });
+  expect(server.config.activeProviderId).toBe("provider-b");
+});
+
+test("saves a prompt after the model catalog was synchronized in the background", async () => {
+  const server = stubRevisionedServer();
+  await renderAiSettings("/bots/test-id/ai?section=replies");
+  const systemPrompt = page.getByPlaceholder("You are a helpful assistant…");
+  await systemPrompt.fill("New prompt");
+  const [first, ...others] = server.config.providers;
+  server.write({
+    providers: [{ ...first!, models: [...first!.models!, { id: "model-new" }] }, ...others],
+  });
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+
+  await expect.element(page.getByText("All changes saved")).toBeVisible();
+  expect(server.saves.map((save) => save.status)).toEqual([409, 200]);
+  expect(server.saves[1]?.body.providers).toMatchObject([
+    { id: "provider-a", models: [{ id: "model-a" }, { id: "model-new" }] },
+    { id: "provider-b" },
+  ]);
+});
+
+test("does not overwrite a config edited elsewhere and keeps the draft", async () => {
+  const server = stubRevisionedServer();
+  await renderAiSettings("/bots/test-id/ai?section=replies");
+  const systemPrompt = page.getByPlaceholder("You are a helpful assistant…");
+  await systemPrompt.fill("My prompt");
+  server.write({ systemPrompt: "Their prompt" });
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+
+  await expect.element(page.getByText(/Config was updated elsewhere/).first()).toBeVisible();
+  await expect.element(systemPrompt).toHaveValue("My prompt");
+  expect(server.saves.map((save) => save.status)).toEqual([409]);
+  expect(server.config.systemPrompt).toBe("Their prompt");
+});
+
 test("allows query navigation but confirms Link and programmatic pathname changes", async () => {
   stubAiSettingsFetch();
   await renderAiSettings("/bots/test-id/ai?section=replies");

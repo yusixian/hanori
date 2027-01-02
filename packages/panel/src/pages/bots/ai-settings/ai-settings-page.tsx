@@ -53,6 +53,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { rebaseAiConfigDraft } from "./ai-config-rebase";
 import { buildAiConfigSaveBody } from "./ai-config-save-body";
 import {
   mergeDiscoveredModels,
@@ -652,6 +653,31 @@ export function BotAiSettingsPage() {
     });
   };
 
+  /** Adopts the newer stored config when it leaves the draft's own edits untouched. */
+  const rebaseOnLatest = async (conflict: {
+    json: () => Promise<unknown>;
+  }): Promise<AiConfigPublic | null> => {
+    const body = (await conflict.json().catch(() => null)) as {
+      latest?: { data: AiConfigPublic; revision: string };
+    } | null;
+    if (!body?.latest || !savedDraftRef.current) return null;
+    const { data: latest, revision } = body.latest;
+    const { config: base } = JSON.parse(savedDraftRef.current) as { config: AiConfigPublic };
+    const rebased = rebaseAiConfigDraft({ base, latest, draft: config });
+    if (!rebased) return null;
+    revisionRef.current = revision;
+    savedDraftRef.current = serializeDraft(
+      latest,
+      latest.triggerConfig.triggerWords.join(", "),
+      latest.stickerPacks?.join(", ") ?? "",
+      latest.summaryConfig ?? DEFAULT_SUMMARY_CONFIG,
+      latest.imageOcrConfig ?? DEFAULT_IMAGE_OCR_CONFIG,
+      createExecutionConfigDraft(latest.executionConfig),
+    );
+    setConfig(rebased);
+    return rebased;
+  };
+
   const handleSave = async () => {
     if (
       !botId ||
@@ -672,12 +698,12 @@ export function BotAiSettingsPage() {
     setSaving(true);
     setMessage(null);
     const providerIdsBeforeSave = config.providers.map((provider) => provider.id);
-    try {
-      const res = await client.api.bots[":botId"]["ai-config"].$put({
+    const putConfig = (draft: AiConfigPublic) =>
+      client.api.bots[":botId"]["ai-config"].$put({
         param: { botId },
         json: buildAiConfigSaveBody({
           revision: revisionRef.current,
-          config,
+          config: draft,
           triggerWordsText,
           stickerPacksText,
           summaryConfig,
@@ -692,6 +718,12 @@ export function BotAiSettingsPage() {
           engagementApiKey,
         }),
       });
+    try {
+      let res = await putConfig(config);
+      if (res.status === 409) {
+        const rebased = await rebaseOnLatest(res.clone());
+        if (rebased) res = await putConfig(rebased);
+      }
       if (!res.ok) {
         type SaveErrorResponse = {
           code?: string;
